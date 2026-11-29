@@ -11,7 +11,7 @@ class EngineSupervisorTests(unittest.IsolatedAsyncioTestCase):
         state = await supervisor.run_once("sample")
         self.assertEqual(state["status"], "ACTIVE")
         self.assertEqual(state["success_count"], 1)
-        self.assertEqual(state["last_result"]["items"], 3)
+        self.assertEqual(state["last_result"]["keys"], ["items"])
         self.assertFalse(supervisor.snapshot()["live_trading_enabled"])
 
     async def _result(self):
