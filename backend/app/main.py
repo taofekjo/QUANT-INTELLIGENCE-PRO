@@ -83,7 +83,7 @@ async def health():
 @app.on_event("startup")
 async def start_public_liquidation_stream():
     await collector.start()
-    supervisor.register("spot_universe_scan", "Full-market Spot Opportunity Scanner", 180, opportunities)
+    supervisor.register("spot_universe_scan", "Spot Opportunity Scanner (bounded scheduled batch)", 180, lambda: opportunities(max_symbols=30))
     supervisor.register("futures_radar", "USDT Linear Futures Radar", 240, futures_opportunities)
 
     async def derivatives_context():
@@ -228,7 +228,7 @@ async def futures_opportunities():
 
 
 @app.get("/api/opportunities")
-async def opportunities():
+async def opportunities(max_symbols: int | None = Query(default=None, ge=1, le=200, include_in_schema=False)):
     results, errors = [], []
     try:
         results.extend(scan_bybit(await bybit_tickers()))
@@ -244,7 +244,11 @@ async def opportunities():
         if key not in best or item.score > best[key].score:
             best[key] = item
     candidates = sorted(best.values(), key=lambda x: x.score, reverse=True)
-    # Full USDT spot universe: enrich every unique symbol in bounded batches.
+    # Scheduled runs pass a bounded cap so startup work completes and publishes results;
+    # interactive requests without the internal cap retain the full available universe.
+    if max_symbols is not None:
+        candidates = candidates[:max_symbols]
+    # Full requests enrich the available USDT spot universe in bounded batches.
     semaphore = asyncio.Semaphore(8)
     async def guarded(item):
         async with semaphore:
