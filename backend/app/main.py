@@ -28,6 +28,7 @@ from .paper import (
     initialize_paper_store, list_positions, open_position,
     close_position, paper_summary,
 )
+from .telegram_alerts import get_settings, save_settings, test_telegram, notify_qualified
 
 app = FastAPI(title=settings.app_name, version="0.3.0")
 app.add_middleware(
@@ -45,6 +46,12 @@ class PaperOpenRequest(BaseModel):
 
 class PaperCloseRequest(BaseModel):
     exit_price: float = Field(gt=0, le=1_000_000_000_000)
+
+class TelegramSettingsRequest(BaseModel):
+    bot_token: str = Field(min_length=20, max_length=256)
+    chat_id: str = Field(min_length=2, max_length=128)
+    enabled: bool = True
+    min_score: int = Field(default=72, ge=60, le=95)
 
 def _okx_inst_id(symbol: str) -> str:
     symbol = symbol.upper().strip()
