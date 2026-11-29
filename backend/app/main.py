@@ -28,6 +28,7 @@ from .paper import (
     initialize_paper_store, list_positions, open_position,
     close_position, paper_summary,
 )
+from .telegram_alerts import get_settings, save_settings, test_telegram, notify_qualified
 
 app = FastAPI(title=settings.app_name, version="0.3.0")
 app.add_middleware(
@@ -45,6 +46,12 @@ class PaperOpenRequest(BaseModel):
 
 class PaperCloseRequest(BaseModel):
     exit_price: float = Field(gt=0, le=1_000_000_000_000)
+
+class TelegramSettingsRequest(BaseModel):
+    bot_token: str = Field(min_length=20, max_length=256)
+    chat_id: str = Field(min_length=2, max_length=128)
+    enabled: bool = True
+    min_score: int = Field(default=72, ge=60, le=95)
 
 def _okx_inst_id(symbol: str) -> str:
     symbol = symbol.upper().strip()
@@ -87,6 +94,24 @@ async def liquidation_events(
 ):
     clean = _clean_symbol(symbol) if symbol else None
     return collector.snapshot(clean, limit)
+
+@app.get("/api/telegram/settings")
+async def telegram_settings():
+    return get_settings()
+
+@app.put("/api/telegram/settings")
+async def telegram_save(request: TelegramSettingsRequest):
+    try:
+        return save_settings(request.bot_token, request.chat_id, request.enabled, request.min_score)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+@app.post("/api/telegram/test")
+async def telegram_test():
+    try:
+        return await test_telegram()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 @app.get("/api/engines")
 async def engines():
@@ -174,18 +199,25 @@ async def opportunities():
         key = item.symbol.replace("-", "")
         if key not in best or item.score > best[key].score:
             best[key] = item
-    candidates = sorted(best.values(), key=lambda x: x.score, reverse=True)[:25]
-    semaphore = asyncio.Semaphore(6)
+    candidates = sorted(best.values(), key=lambda x: x.score, reverse=True)
+    # Full USDT spot universe: enrich every unique symbol in bounded batches.
+    semaphore = asyncio.Semaphore(8)
     async def guarded(item):
         async with semaphore:
             return await _enrich(item, item.provider)
-    enriched = await asyncio.gather(*(guarded(x) for x in candidates))
+    enriched = []
+    batch_size = 40
+    for offset in range(0, len(candidates), batch_size):
+        batch = candidates[offset:offset + batch_size]
+        enriched.extend(await asyncio.gather(*(guarded(x) for x in batch)))
     ordered = sorted(enriched, key=lambda x: x.score, reverse=True)
+    telegram = await notify_qualified(ordered)
     return {
         "mode": "paper", "live_trading_enabled": False,
-        "count": len(ordered), "opportunities": ordered,
+        "count": len(ordered), "universe_count": len(candidates), "analyzed_count": len(enriched),
+        "opportunities": ordered, "telegram": telegram,
         "provider_errors": errors,
-        "analysis_note": "تحليل مرشحين محدود إلى 25 رمزاً في كل تحديث لتقليل ضغط واجهات المزودين.",
+        "analysis_note": "مسح كامل لأزواج USDT الفورية المتاحة من Bybit وOKX؛ تحليل شموع ودفتر أوامر لكل رمز على دفعات متوازية محدودة.",
     }
 
 async def _market_rows():
