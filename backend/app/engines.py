@@ -95,6 +95,11 @@ async def engine_registry(force: bool = False):
         state("market_bybit", "Bybit Spot Market Data", checks["bybit_spot"]["ok"], "فحص أسعار Bybit Spot", "Bybit", error_keys=("bybit_spot",)),
         state("market_okx", "OKX Spot Market Data", checks["okx_spot"]["ok"], "فحص أسعار OKX Spot", "OKX", error_keys=("okx_spot",)),
         state("candles_orderbook", "Candles & Order Book", candles and depth, "شموع 5m ودفتر أوامر متاحان", "Bybit / OKX", error_keys=("bybit_5m", "okx_5m", "bybit_book", "okx_book")),
+        # Restore the original legacy engine ID so existing clients and dashboards
+        # continue to see the pre-breakout engine as a first-class engine.
+        state("pre_breakout", "Pre-Breakout Analysis", spot and candles and depth,
+              "تحليل ما قبل الاختراق يحتاج أسعار Spot وشموعاً ودفتر أوامر",
+              "Bybit / OKX", error_keys=("bybit_spot", "okx_spot", "bybit_5m", "okx_5m", "bybit_book", "okx_book")),
     ]
     catalog = {item["tool_id"]: item for item in PRO_TOOL_CATALOG}
     tool_checks = {
