@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
 const API=import.meta.env.VITE_API_BASE||'';
-type Opp={symbol:string;score:number;classification:string;phase:string;evidence:string[];risk_note:string;last_price:number;provider:string};
+type Opp={symbol:string;score:number;classification:string;phase:string;evidence:string[];risk_note:string;last_price:number;provider:string;metrics?:Record<string,number|string|boolean|null>;score_breakdown?:Record<string,number>};
 type Engine={engine_id:string;name:string;status:string;reason:string;provider?:string};
 type Tool={tool_id:string;name:string;source:string;description:string;capability:string};
 type Position={id:number;symbol:string;side:'LONG'|'SHORT';quantity:number;entry_price:number;opened_at:string;status:'OPEN'|'CLOSED';realized_pnl?:number};
