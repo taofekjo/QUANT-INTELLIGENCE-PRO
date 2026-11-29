@@ -19,4 +19,6 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Run backend tests
         working-directory: backend
+        env:
+          PYTHONPATH: .
         run: pytest -q
