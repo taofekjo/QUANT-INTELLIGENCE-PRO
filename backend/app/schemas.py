@@ -1,5 +1,5 @@
-from pydantic import BaseModel
-from typing import Literal
+from pydantic import BaseModel, Field
+from typing import Literal, Any
 
 class EngineStatus(BaseModel):
     engine_id: str
@@ -18,3 +18,5 @@ class Opportunity(BaseModel):
     last_price: float
     provider: str
     change_24h_pct: float = 0.0
+    score_breakdown: dict[str, float] = Field(default_factory=dict)
+    metrics: dict[str, Any] = Field(default_factory=dict)
