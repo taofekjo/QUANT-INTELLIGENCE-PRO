@@ -287,24 +287,38 @@ async def run_pro_tool(
 
 @app.get("/api/derivatives/{symbol}")
 async def derivatives_snapshot(symbol: str):
-    symbol = _clean_symbol(symbol).replace("-", "")
+    symbol = _clean_symbol(symbol)
+    inst_id = _okx_inst_id(symbol)
+    clean_bybit = symbol.replace("-", "")
     tasks = await asyncio.gather(
-        bybit_linear_tickers(), bybit_open_interest(symbol), bybit_funding_history(symbol),
+        bybit_linear_tickers(), bybit_open_interest(clean_bybit), bybit_funding_history(clean_bybit),
+        okx_swap_tickers(), okx_open_interest(inst_id), okx_funding_rate(inst_id),
         return_exceptions=True,
     )
-    names = ("tickers", "open_interest", "funding_history")
+    names = ("bybit_tickers", "bybit_open_interest", "bybit_funding", "okx_tickers", "okx_open_interest", "okx_funding")
     data, errors = {}, []
     for name, value in zip(names, tasks):
         if isinstance(value, Exception):
             errors.append({"source": name, "error": str(value)})
         else:
             data[name] = value
-    ticker = next((x for x in data.get("tickers", []) if x.get("symbol") == symbol), None)
+    bybit_ticker = next((x for x in data.get("bybit_tickers", []) if x.get("symbol") == clean_bybit), None)
+    okx_ticker = next((x for x in data.get("okx_tickers", []) if x.get("instId") == inst_id), None)
     return {
-        "symbol": symbol, "provider": "Bybit linear public market data",
-        "ticker": ticker, "open_interest": data.get("open_interest", []),
-        "funding_history": data.get("funding_history", []),
-        "provider_errors": errors, "mode": "paper", "live_trading_enabled": False,
+        "symbol": symbol, "mode": "paper", "live_trading_enabled": False,
+        "providers": {
+            "Bybit": {
+                "ticker": bybit_ticker,
+                "open_interest": data.get("bybit_open_interest", []),
+                "funding_history": data.get("bybit_funding", []),
+            },
+            "OKX": {
+                "ticker": okx_ticker,
+                "open_interest": data.get("okx_open_interest"),
+                "funding_rate": data.get("okx_funding"),
+            },
+        },
+        "provider_errors": errors,
     }
 
 @app.get("/api/paper/positions")
