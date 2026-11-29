@@ -119,6 +119,45 @@ async def _enrich(item, provider):
         item.score = min(item.score, 20)
         return item
 
+@app.get("/api/futures/opportunities")
+async def futures_opportunities():
+    """Scan USDT linear perpetual contracts; never sends orders."""
+    errors = []
+    try:
+        rows = await bybit_linear_tickers()
+    except Exception as exc:
+        return {"mode": "paper", "market": "linear", "count": 0, "opportunities": [],
+                "provider_errors": [{"provider": "Bybit Linear", "error": f"{type(exc).__name__}: {exc}"}],
+                "live_trading_enabled": False}
+    candidates = scan_bybit(rows)
+    candidates = candidates[:30]
+    semaphore = asyncio.Semaphore(5)
+
+    async def enrich_linear(item):
+        async with semaphore:
+            try:
+                symbol = item.symbol.replace("-", "")
+                candles, book = await asyncio.gather(
+                    bybit_klines(symbol, interval="5", limit=100, category="linear"),
+                    bybit_orderbook(symbol, category="linear"),
+                )
+                enriched = enrich_opportunity(item, candles, book, "bybit")
+                enriched.risk_note = "عقد دائم USDT — " + enriched.risk_note
+                return enriched
+            except Exception as exc:
+                item.phase = "DATA_INCOMPLETE"
+                item.score = min(item.score, 20)
+                item.risk_note = f"تعذر تحليل بيانات العقد: {type(exc).__name__}: {exc}"
+                return item
+
+    results = await asyncio.gather(*(enrich_linear(x) for x in candidates))
+    results.sort(key=lambda x: x.score, reverse=True)
+    return {"mode": "paper", "market": "linear", "count": len(results),
+            "opportunities": [x.model_dump() for x in results],
+            "provider_errors": errors, "live_trading_enabled": False,
+            "analysis_note": "عقود Bybit USDT الدائمة؛ بيانات التحليل لا تنفذ أوامر."}
+
+
 @app.get("/api/opportunities")
 async def opportunities():
     results, errors = [], []
@@ -184,6 +223,9 @@ async def run_pro_tool(
     if tool_id not in valid_ids:
         raise HTTPException(status_code=404, detail="Professional tool not found")
     symbol = _clean_symbol(symbol)
+
+    if tool_id == "futures-radar":
+        return await futures_opportunities()
 
     if tool_id in {"vip-filter", "strategy-basket", "trade-signals"}:
         result = await opportunities()

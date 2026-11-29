@@ -1,15 +1,39 @@
+import asyncio
 import httpx
 from typing import Any
 
-TIMEOUT = 10.0
+TIMEOUT = 12.0
+MAX_ATTEMPTS = 3
 BYBIT = "https://api.bybit.com"
 OKX = "https://www.okx.com"
 
 async def _get(url: str, params: dict) -> dict:
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-        response = await client.get(url, params=params)
-        response.raise_for_status()
-        return response.json()
+    """Bounded retry for transient exchange/network failures; never retries API business errors."""
+    last_error = None
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(TIMEOUT, connect=5.0),
+                headers={"User-Agent": "QUANT-INTELLIGENCE-PRO/0.4"},
+                follow_redirects=True,
+            ) as client:
+                response = await client.get(url, params=params)
+                if response.status_code == 429 or response.status_code >= 500:
+                    response.raise_for_status()
+                response.raise_for_status()
+                payload = response.json()
+                if not isinstance(payload, dict):
+                    raise RuntimeError("Exchange returned a non-object JSON payload")
+                return payload
+        except (httpx.TimeoutException, httpx.NetworkError, httpx.HTTPStatusError) as exc:
+            last_error = exc
+            retryable = not isinstance(exc, httpx.HTTPStatusError) or (
+                exc.response.status_code == 429 or exc.response.status_code >= 500
+            )
+            if not retryable or attempt + 1 >= MAX_ATTEMPTS:
+                raise
+            await asyncio.sleep(0.35 * (2 ** attempt))
+    raise RuntimeError(f"Exchange request failed after retries: {last_error}")
 
 async def bybit_tickers(category: str = "spot") -> list[dict[str, Any]]:
     payload = await _get(f"{BYBIT}/v5/market/tickers", {"category": category})
@@ -23,9 +47,9 @@ async def okx_tickers(inst_type: str = "SPOT") -> list[dict[str, Any]]:
         raise RuntimeError(f"OKX API error: {payload.get('msg', 'unknown')}")
     return payload.get("data", [])
 
-async def bybit_klines(symbol: str, interval: str = "5", limit: int = 80) -> list[list]:
+async def bybit_klines(symbol: str, interval: str = "5", limit: int = 80, category: str = "spot") -> list[list]:
     payload = await _get(f"{BYBIT}/v5/market/kline",
-                         {"category": "spot", "symbol": symbol, "interval": interval, "limit": limit})
+                         {"category": category, "symbol": symbol, "interval": interval, "limit": limit})
     if payload.get("retCode") != 0:
         raise RuntimeError(f"Bybit kline error: {payload.get('retMsg', 'unknown')}")
     return list(reversed(payload.get("result", {}).get("list", [])))
@@ -37,9 +61,9 @@ async def okx_candles(inst_id: str, bar: str = "5m", limit: int = 80) -> list[li
         raise RuntimeError(f"OKX candle error: {payload.get('msg', 'unknown')}")
     return list(reversed(payload.get("data", [])))
 
-async def bybit_orderbook(symbol: str, limit: int = 50) -> dict:
+async def bybit_orderbook(symbol: str, limit: int = 50, category: str = "spot") -> dict:
     payload = await _get(f"{BYBIT}/v5/market/orderbook",
-                         {"category": "spot", "symbol": symbol, "limit": limit})
+                         {"category": category, "symbol": symbol, "limit": limit})
     if payload.get("retCode") != 0:
         raise RuntimeError(f"Bybit orderbook error: {payload.get('retMsg', 'unknown')}")
     return payload.get("result", {})

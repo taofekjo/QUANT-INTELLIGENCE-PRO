@@ -20,6 +20,7 @@ PRO_TOOL_CATALOG = [
     {"tool_id": "market-report", "name": "تقرير السوق اللحظي", "source": "Bybit / OKX Spot", "description": "اتساع السوق وأقوى الرابحين والخاسرين والسيولة", "capability": "spot"},
     {"tool_id": "strategy-basket", "name": "مقارنة العملات وبناء السلة الاستراتيجية", "source": "Bybit / OKX Spot", "description": "سلة مرشحين مرتبة مع أوزان أولية وحدود مخاطر", "capability": "spot"},
     {"tool_id": "trade-signals", "name": "إشارات التداول", "source": "OHLCV + Order Book", "description": "إشارات ورقية مشروطة مع وقف وأهداف مبنية على ATR", "capability": "signals"},
+    {"tool_id": "futures-radar", "name": "رادار العقود الآجلة", "source": "Bybit Linear", "description": "فرز عقود USDT الدائمة مع تحليل شموع ودفتر أوامر العقود", "capability": "derivatives"},
 ]
 
 def _ema(values: list[float], period: int) -> float | None:
