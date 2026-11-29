@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 DB_PATH = os.getenv("PAPER_DB_PATH", "/tmp/quant_intelligence_paper.sqlite3")
+PAPER_FEE_BPS = max(0.0, float(os.getenv("PAPER_FEE_BPS", "6")))
+PAPER_SLIPPAGE_BPS = max(0.0, float(os.getenv("PAPER_SLIPPAGE_BPS", "3")))
 
 def _connect() -> sqlite3.Connection:
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
@@ -27,9 +29,17 @@ def initialize_paper_store() -> None:
             status TEXT NOT NULL CHECK(status IN ('OPEN','CLOSED')),
             exit_price REAL,
             closed_at TEXT,
-            realized_pnl REAL
+            realized_pnl REAL,
+            gross_pnl REAL,
+            fees_paid REAL NOT NULL DEFAULT 0,
+            slippage_cost REAL NOT NULL DEFAULT 0
         )
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(paper_positions)").fetchall()}
+        for name, declaration in (("gross_pnl", "REAL"), ("fees_paid", "REAL NOT NULL DEFAULT 0"),
+                                  ("slippage_cost", "REAL NOT NULL DEFAULT 0")):
+            if name not in columns:
+                db.execute(f"ALTER TABLE paper_positions ADD COLUMN {name} {declaration}")
         db.execute("CREATE INDEX IF NOT EXISTS idx_paper_status ON paper_positions(status)")
 
 def _row(row: sqlite3.Row) -> dict[str, Any]:
@@ -71,12 +81,19 @@ def close_position(position_id: int, exit_price: float) -> dict[str, Any]:
         if row["status"] != "OPEN":
             raise ValueError("المركز مغلق بالفعل")
         direction = 1 if row["side"] == "LONG" else -1
-        pnl = (exit_price - row["entry_price"]) * row["quantity"] * direction
+        gross_pnl = (exit_price - row["entry_price"]) * row["quantity"] * direction
+        entry_notional = row["entry_price"] * row["quantity"]
+        exit_notional = exit_price * row["quantity"]
+        fees = (entry_notional + exit_notional) * PAPER_FEE_BPS / 10000.0
+        slippage = (entry_notional + exit_notional) * PAPER_SLIPPAGE_BPS / 10000.0
+        net_pnl = gross_pnl - fees - slippage
         now = datetime.now(timezone.utc).isoformat()
-        db.execute(
-            "UPDATE paper_positions SET status='CLOSED',exit_price=?,closed_at=?,realized_pnl=? WHERE id=?",
-            (exit_price, now, pnl, position_id),
+        cur = db.execute(
+            "UPDATE paper_positions SET status='CLOSED',exit_price=?,closed_at=?,realized_pnl=?,gross_pnl=?,fees_paid=?,slippage_cost=? WHERE id=? AND status='OPEN'",
+            (exit_price, now, net_pnl, gross_pnl, fees, slippage, position_id),
         )
+        if cur.rowcount != 1:
+            raise ValueError("المركز أُغلق بالفعل أو جرى إغلاقه بطلب متزامن")
         return _row(db.execute("SELECT * FROM paper_positions WHERE id=?", (position_id,)).fetchone())
 
 def paper_summary() -> dict[str, Any]:
@@ -85,7 +102,10 @@ def paper_summary() -> dict[str, Any]:
             SELECT
               SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open_count,
               SUM(CASE WHEN status='CLOSED' THEN 1 ELSE 0 END) AS closed_count,
-              COALESCE(SUM(CASE WHEN status='CLOSED' THEN realized_pnl ELSE 0 END),0) AS realized_pnl
+              COALESCE(SUM(CASE WHEN status='CLOSED' THEN realized_pnl ELSE 0 END),0) AS realized_pnl,
+              COALESCE(SUM(CASE WHEN status='CLOSED' THEN gross_pnl ELSE 0 END),0) AS gross_pnl,
+              COALESCE(SUM(CASE WHEN status='CLOSED' THEN fees_paid ELSE 0 END),0) AS fees_paid,
+              COALESCE(SUM(CASE WHEN status='CLOSED' THEN slippage_cost ELSE 0 END),0) AS slippage_cost
             FROM paper_positions
         """).fetchone()
         return dict(row)
