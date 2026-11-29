@@ -16,7 +16,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173","http:
 
 @app.get("/")
 async def root():
-    frontend_index = Path(__file__).resolve().parents[2] / "frontend_dist" / "index.html"
+    frontend_index = Path(__file__).resolve().parents[1] / "frontend_dist" / "index.html"
     if frontend_index.exists():
         return FileResponse(frontend_index)
     return {"name":settings.app_name,"version":"0.2.0","mode":"paper","live_trading_enabled":False}
@@ -67,6 +67,6 @@ async def opportunities():
 
 # In production the React build is copied into /app/frontend_dist.
 # API routes are registered before the static mount so /api remains authoritative.
-_frontend = Path(__file__).resolve().parents[2] / "frontend_dist"
+_frontend = Path(__file__).resolve().parents[1] / "frontend_dist"
 if _frontend.exists():
     app.mount("/", StaticFiles(directory=str(_frontend), html=True), name="frontend")
