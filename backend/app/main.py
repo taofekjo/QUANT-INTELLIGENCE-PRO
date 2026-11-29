@@ -287,17 +287,22 @@ async def run_pro_tool(
             async def one(label, interval):
                 return label, await _chart_snapshot(symbol, provider, interval, 120)
             values = await asyncio.gather(*(one(label, interval) for label, interval in timeframes), return_exceptions=True)
-            frames = {}
-            for value in values:
+            frames, timeframe_errors = {}, {}
+            for label, value in zip((x[0] for x in timeframes), values):
                 if isinstance(value, Exception):
+                    timeframe_errors[label] = f"{type(value).__name__}: {value}"
                     continue
                 frames[value[0]] = value[1]
             if not frames:
-                raise HTTPException(status_code=502, detail="تعذر جلب أطر الشموع من المزود")
+                raise HTTPException(status_code=502, detail={"message": "تعذر جلب أطر الشموع من المزود", "timeframe_errors": timeframe_errors})
             trends = {tf: ("BULLISH" if snap.get("indicators", {}).get("ema20") and snap["last_price"] > snap["indicators"]["ema20"]
                           else "BEARISH" if snap.get("indicators", {}).get("ema20") else "UNKNOWN")
                       for tf, snap in frames.items()}
-            return {"tool_id": tool_id, "symbol": symbol, "timeframes": frames, "trend_alignment": trends}
+            complete = len(frames) == len(timeframes)
+            return {"tool_id": tool_id, "symbol": symbol, "timeframes": frames,
+                    "trend_alignment": trends, "complete": complete,
+                    "missing_timeframes": timeframe_errors,
+                    "warning": None if complete else "تحليل جزئي: بعض الأطر الزمنية لم تصل؛ لا تعتبر المحاذاة مكتملة."}
         interval = "1" if tool_id in {"alpha-momentum", "spot-momentum"} else "5"
         snap = await _chart_snapshot(symbol, provider, interval, 120)
         if not snap.get("ready"):
