@@ -61,7 +61,7 @@ function Output({data}:{data:any}){
  const fmtPrice=(v:any)=>v==null?'—':fmt(v);
  return <div className="output">
   {data.symbol&&<div className="resultHero"><b>{data.symbol}</b><span>{data.provider||data.tool_id||'نتيجة التحليل'}</span>{data.last_price!=null&&<strong>{fmtPrice(data.last_price)}</strong>}</div>}
-  {data.indicators&&<div className="metricGrid">{Object.entries(data.indicators).filter(([k,v])=>v!=null).map(([k,v])=><div key={k}><small>{({ema9:'EMA 9',ema20:'EMA 20',ema50:'EMA 50',rsi14:'RSI 14',macd:'MACD',macd_signal:'MACD Signal',atr_pct:'ATR %',relative_volume:'الحجم النسبي'}) as any}[k]||k}</small><b>{typeof v==='number'?fmt(v):String(v)}</b></div>)}</div>}
+  {data.indicators&&<div className="metricGrid">{Object.entries(data.indicators).filter(([k,v])=>v!=null).map(([k,v])=><div key={k}><small>{(({ema9:'EMA 9',ema20:'EMA 20',ema50:'EMA 50',rsi14:'RSI 14',macd:'MACD',macd_signal:'MACD Signal',atr_pct:'ATR %',relative_volume:'الحجم النسبي'} as any)[k]||k)}</small><b>{typeof v==='number'?fmt(v):String(v)}</b></div>)}</div>}
   {data.levels&&<div className="metricGrid"><div><small>الدعم</small><b>{fmtPrice(data.levels.support)}</b></div><div><small>المقاومة</small><b>{fmtPrice(data.levels.resistance)}</b></div></div>}
   {data.trend_alignment&&<div className="metricGrid">{Object.entries(data.trend_alignment).map(([k,v])=><div key={k}><small>{k}</small><b>{String(v)}</b></div>)}</div>}
   {data.complete===false&&<div className="notice warn">تحليل متعدد الأطر جزئي؛ الأطر الناقصة: {Object.keys(data.missing_timeframes||{}).join('، ')}</div>}
