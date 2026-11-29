@@ -50,6 +50,7 @@ class EngineSupervisor:
             try:
                 result = await asyncio.wait_for(runner(), timeout=150)
                 finished = datetime.now(timezone.utc)
+                self._validate_result(result)
                 summary = self._summarize(result)
                 state.update(
                     status="ACTIVE", last_finished_at=finished.isoformat(),
@@ -70,6 +71,28 @@ class EngineSupervisor:
                     last_error=f"{type(exc).__name__}: {exc}",
                 )
             return dict(state)
+
+    @staticmethod
+    def _validate_result(result: Any) -> None:
+        """Do not mark a scheduled engine ACTIVE when every provider failed."""
+        if not isinstance(result, dict):
+            raise RuntimeError("Runner returned no structured result")
+        errors = result.get("provider_errors") or []
+        count = result.get("count")
+        universe_count = result.get("universe_count")
+        analyzed_count = result.get("analyzed_count")
+        has_data = any(
+            isinstance(value, (int, float)) and value > 0
+            for value in (count, universe_count, analyzed_count,
+                          result.get("successful_symbols"), result.get("symbols_checked"))
+        )
+        if errors and not has_data:
+            details = "; ".join(
+                str(item.get("error") or item.get("source") or item)
+                if isinstance(item, dict) else str(item)
+                for item in errors[:3]
+            )
+            raise RuntimeError(f"All usable data sources failed: {details}")
 
     @staticmethod
     def _summarize(result: Any) -> dict[str, Any]:

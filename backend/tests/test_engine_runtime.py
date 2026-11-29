@@ -27,6 +27,38 @@ class EngineSupervisorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["failure_count"], 1)
         self.assertIn("provider unavailable", state["last_error"])
 
+    async def test_empty_result_with_all_provider_errors_is_degraded(self):
+        async def unavailable():
+            return {
+                "count": 0,
+                "universe_count": 0,
+                "analyzed_count": 0,
+                "provider_errors": [
+                    {"provider": "Bybit", "error": "403 Forbidden"},
+                    {"provider": "OKX", "error": "timeout"},
+                ],
+            }
+        supervisor = EngineSupervisor()
+        supervisor.register("spot", "Spot scanner", 60, unavailable)
+        state = await supervisor.run_once("spot")
+        self.assertEqual(state["status"], "DEGRADED")
+        self.assertEqual(state["failure_count"], 1)
+        self.assertIn("All usable data sources failed", state["last_error"])
+
+    async def test_partial_provider_failure_with_real_scan_is_active(self):
+        async def partial():
+            return {
+                "count": 1,
+                "universe_count": 1,
+                "analyzed_count": 1,
+                "provider_errors": [{"provider": "Bybit", "error": "temporary 403"}],
+            }
+        supervisor = EngineSupervisor()
+        supervisor.register("spot", "Spot scanner", 60, partial)
+        state = await supervisor.run_once("spot")
+        self.assertEqual(state["status"], "ACTIVE")
+        self.assertEqual(state["success_count"], 1)
+
     async def test_overlapping_run_is_skipped(self):
         entered = asyncio.Event()
         release = asyncio.Event()
