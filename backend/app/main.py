@@ -18,6 +18,7 @@ from .providers import (
 )
 from .scanner import scan_bybit, scan_okx, enrich_opportunity
 from .engines import engine_registry
+from .engine_runtime import supervisor
 from .pro_tools import (
     PRO_TOOL_CATALOG, technical_snapshot, market_overview,
     mean_reversion_analysis, smart_money_snapshot, momentum_snapshot,
@@ -82,10 +83,53 @@ async def health():
 @app.on_event("startup")
 async def start_public_liquidation_stream():
     await collector.start()
+    supervisor.register("spot_universe_scan", "Full-market Spot Opportunity Scanner", 180, opportunities)
+    supervisor.register("futures_radar", "USDT Linear Futures Radar", 240, futures_opportunities)
+
+    async def derivatives_context():
+        rows = await bybit_linear_tickers()
+        ranked = sorted(
+            (row for row in rows if str(row.get("symbol", "")).endswith("USDT")),
+            key=lambda row: float(row.get("turnover24h") or 0), reverse=True
+        )[:5]
+        async def inspect(row):
+            symbol = str(row["symbol"])
+            oi, funding = await asyncio.gather(
+                bybit_open_interest(symbol), bybit_funding_history(symbol),
+                return_exceptions=True
+            )
+            return {
+                "symbol": symbol,
+                "open_interest": oi if not isinstance(oi, Exception) else None,
+                "funding": funding if not isinstance(funding, Exception) else None,
+                "errors": [str(x) for x in (oi, funding) if isinstance(x, Exception)],
+            }
+        results = await asyncio.gather(*(inspect(row) for row in ranked))
+        successful = sum(bool(x["open_interest"] or x["funding"]) for x in results)
+        if ranked and successful == 0:
+            raise RuntimeError("Bybit returned no usable OI or funding data for top contracts")
+        return {"provider": "Bybit Linear", "symbols_checked": len(results),
+                "successful_symbols": successful, "results": results,
+                "mode": "paper", "live_trading_enabled": False}
+
+    supervisor.register("derivatives_context", "Open Interest & Funding Context", 300, derivatives_context)
+    await supervisor.start()
 
 @app.on_event("shutdown")
 async def stop_public_liquidation_stream():
+    await supervisor.stop()
     await collector.stop()
+
+@app.get("/api/engines/runtime")
+async def engine_runtime_status():
+    return supervisor.snapshot()
+
+@app.post("/api/engines/runtime/{engine_id}/run")
+async def run_engine_now(engine_id: str):
+    try:
+        return await supervisor.run_once(engine_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Engine runner not registered")
 
 @app.get("/api/liquidations")
 async def liquidation_events(
