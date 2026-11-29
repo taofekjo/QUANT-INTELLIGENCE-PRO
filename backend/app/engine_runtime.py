@@ -94,7 +94,7 @@ class EngineSupervisor:
             summary = {"keys": list(result.keys())[:20]}
         return summary
 
-    async def _loop(self, engine_id: str, interval: int) -> None
+    async def _loop(self, engine_id: str, interval: int) -> None:
         while not self._stopping.is_set():
             await self.run_once(engine_id)
             try:
