@@ -1,4 +1,5 @@
 import asyncio
+import os
 import re
 from pathlib import Path
 from typing import Literal
@@ -79,12 +80,40 @@ async def health():
     return {"status": "ok", "mode": "paper", "live_trading_enabled": False, "version": "0.3.0"}
 
 
+BACKGROUND_SCAN_INTERVAL_SECONDS = max(60, int(os.getenv("BACKGROUND_SCAN_INTERVAL_SECONDS", "180")))
+BACKGROUND_SCANNER_ENABLED = os.getenv("BACKGROUND_SCANNER_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
+_background_scan_task: asyncio.Task | None = None
+
+async def _background_scan_loop():
+    """Run full-market scans on the server, independent of browser sessions."""
+    while True:
+        try:
+            if BACKGROUND_SCANNER_ENABLED:
+                await opportunities()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Keep the worker alive after transient provider or Telegram failures.
+            print(f"[background-scanner] scan failed: {type(exc).__name__}: {exc}", flush=True)
+        await asyncio.sleep(BACKGROUND_SCAN_INTERVAL_SECONDS)
+
 @app.on_event("startup")
 async def start_public_liquidation_stream():
+    global _background_scan_task
     await collector.start()
+    if BACKGROUND_SCANNER_ENABLED and _background_scan_task is None:
+        _background_scan_task = asyncio.create_task(_background_scan_loop(), name="full-market-background-scanner")
 
 @app.on_event("shutdown")
 async def stop_public_liquidation_stream():
+    global _background_scan_task
+    if _background_scan_task is not None:
+        _background_scan_task.cancel()
+        try:
+            await _background_scan_task
+        except asyncio.CancelledError:
+            pass
+        _background_scan_task = None
     await collector.stop()
 
 @app.get("/api/liquidations")
