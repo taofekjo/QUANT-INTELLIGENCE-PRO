@@ -50,12 +50,13 @@ class EngineSupervisor:
             try:
                 result = await asyncio.wait_for(runner(), timeout=150)
                 finished = datetime.now(timezone.utc)
+                summary = self._summarize(result)
                 state.update(
                     status="ACTIVE", last_finished_at=finished.isoformat(),
                     last_success_at=finished.isoformat(),
                     last_duration_ms=round((finished-started).total_seconds()*1000, 2),
                     run_count=state["run_count"]+1, success_count=state["success_count"]+1,
-                    last_result=result, last_error=None,
+                    last_result=summary, last_error=None,
                 )
             except asyncio.CancelledError:
                 state.update(status="DEGRADED", last_error="RUN_CANCELLED")
@@ -70,7 +71,30 @@ class EngineSupervisor:
                 )
             return dict(state)
 
-    async def _loop(self, engine_id: str, interval: int) -> None:
+    @staticmethod
+    def _summarize(result: Any) -> dict[str, Any]:
+        if not isinstance(result, dict):
+            return {"result_type": type(result).__name__}
+        summary = {
+            key: result[key] for key in (
+                "mode", "market", "count", "universe_count", "analyzed_count",
+                "symbols_checked", "successful_symbols", "provider_errors", "telegram"
+            ) if key in result
+        }
+        rows = result.get("opportunities")
+        if isinstance(rows, list):
+            summary["top_opportunities"] = [
+                {
+                    "symbol": getattr(row, "symbol", None) if not isinstance(row, dict) else row.get("symbol"),
+                    "score": getattr(row, "score", None) if not isinstance(row, dict) else row.get("score"),
+                    "classification": getattr(row, "classification", None) if not isinstance(row, dict) else row.get("classification"),
+                } for row in rows[:10]
+            ]
+        if not summary:
+            summary = {"keys": list(result.keys())[:20]}
+        return summary
+
+    async def _loop(self, engine_id: str, interval: int) -> None
         while not self._stopping.is_set():
             await self.run_once(engine_id)
             try:
