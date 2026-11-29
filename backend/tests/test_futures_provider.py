@@ -1,11 +1,10 @@
-import pytest
+import asyncio
 
 from app import providers
 from app.scanner import scan_bybit
 
 
-@pytest.mark.asyncio
-async def test_bybit_candles_and_orderbook_accept_linear_category(monkeypatch):
+def test_bybit_candles_and_orderbook_accept_linear_category(monkeypatch):
     seen = []
 
     async def fake_get(url, params):
@@ -15,8 +14,8 @@ async def test_bybit_candles_and_orderbook_accept_linear_category(monkeypatch):
         return {"retCode": 0, "result": {"b": [["1", "10"]], "a": [["2", "8"]]}}
 
     monkeypatch.setattr(providers, "_get", fake_get)
-    await providers.bybit_klines("BTCUSDT", category="linear")
-    await providers.bybit_orderbook("BTCUSDT", category="linear")
+    asyncio.run(providers.bybit_klines("BTCUSDT", category="linear"))
+    asyncio.run(providers.bybit_orderbook("BTCUSDT", category="linear"))
 
     assert seen[0][1]["category"] == "linear"
     assert seen[1][1]["category"] == "linear"
