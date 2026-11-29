@@ -23,6 +23,7 @@ from .pro_tools import (
     mean_reversion_analysis, smart_money_snapshot, momentum_snapshot,
     build_trade_signal,
 )
+from .liquidations import collector
 from .paper import (
     initialize_paper_store, list_positions, open_position,
     close_position, paper_summary,
@@ -69,6 +70,23 @@ async def root():
 @app.get("/api/health")
 async def health():
     return {"status": "ok", "mode": "paper", "live_trading_enabled": False, "version": "0.3.0"}
+
+
+@app.on_event("startup")
+async def start_public_liquidation_stream():
+    await collector.start()
+
+@app.on_event("shutdown")
+async def stop_public_liquidation_stream():
+    await collector.stop()
+
+@app.get("/api/liquidations")
+async def liquidation_events(
+    symbol: str | None = Query(default=None, min_length=3, max_length=30),
+    limit: int = Query(default=100, ge=1, le=500),
+):
+    clean = _clean_symbol(symbol) if symbol else None
+    return collector.snapshot(clean, limit)
 
 @app.get("/api/engines")
 async def engines():
