@@ -1,0 +1,52 @@
+import httpx
+from typing import Any
+
+TIMEOUT = 10.0
+BYBIT = "https://api.bybit.com"
+OKX = "https://www.okx.com"
+
+async def _get(url: str, params: dict) -> dict:
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        response = await client.get(url, params=params)
+        response.raise_for_status()
+        return response.json()
+
+async def bybit_tickers(category: str = "spot") -> list[dict[str, Any]]:
+    payload = await _get(f"{BYBIT}/v5/market/tickers", {"category": category})
+    if payload.get("retCode") != 0:
+        raise RuntimeError(f"Bybit API error: {payload.get('retMsg', 'unknown')}")
+    return payload.get("result", {}).get("list", [])
+
+async def okx_tickers(inst_type: str = "SPOT") -> list[dict[str, Any]]:
+    payload = await _get(f"{OKX}/api/v5/market/tickers", {"instType": inst_type})
+    if payload.get("code") != "0":
+        raise RuntimeError(f"OKX API error: {payload.get('msg', 'unknown')}")
+    return payload.get("data", [])
+
+async def bybit_klines(symbol: str, interval: str = "5", limit: int = 80) -> list[list]:
+    payload = await _get(f"{BYBIT}/v5/market/kline",
+                         {"category": "spot", "symbol": symbol, "interval": interval, "limit": limit})
+    if payload.get("retCode") != 0:
+        raise RuntimeError(f"Bybit kline error: {payload.get('retMsg', 'unknown')}")
+    return list(reversed(payload.get("result", {}).get("list", [])))
+
+async def okx_candles(inst_id: str, bar: str = "5m", limit: int = 80) -> list[list]:
+    payload = await _get(f"{OKX}/api/v5/market/candles",
+                         {"instId": inst_id, "bar": bar, "limit": str(limit)})
+    if payload.get("code") != "0":
+        raise RuntimeError(f"OKX candle error: {payload.get('msg', 'unknown')}")
+    return list(reversed(payload.get("data", [])))
+
+async def bybit_orderbook(symbol: str, limit: int = 50) -> dict:
+    payload = await _get(f"{BYBIT}/v5/market/orderbook",
+                         {"category": "spot", "symbol": symbol, "limit": limit})
+    if payload.get("retCode") != 0:
+        raise RuntimeError(f"Bybit orderbook error: {payload.get('retMsg', 'unknown')}")
+    return payload.get("result", {})
+
+async def okx_orderbook(inst_id: str, depth: int = 50) -> dict:
+    payload = await _get(f"{OKX}/api/v5/market/books",
+                         {"instId": inst_id, "sz": str(depth)})
+    if payload.get("code") != "0":
+        raise RuntimeError(f"OKX orderbook error: {payload.get('msg', 'unknown')}")
+    return (payload.get("data") or [{}])[0]
