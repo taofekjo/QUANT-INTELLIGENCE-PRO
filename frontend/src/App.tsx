@@ -1,26 +1,20 @@
-import {useEffect, useState} from 'react';
-const API = import.meta.env.VITE_API_BASE || '';
-type Opp = {symbol:string; score:number; classification:string; phase:string; evidence:string[]; risk_note:string; last_price:number; provider:string};
-type Engine = {engine_id:string; name:string; status:string; reason:string; provider?:string};
+import {useEffect,useState} from 'react';
+type O={symbol:string;score:number;classification:string;phase:string;evidence:string[];risk_note:string;last_price:number;provider:string};
+type E={engine_id:string;name:string;status:string;reason:string;provider?:string};
+const menu=[['⌂','الرئيسية'],['◎','غرفة المراقبة'],['◉','الفرص الحالية'],['⌁','ماسح السوق'],['⌬','المحركات'],['◈','التحليل الفني'],['◷','سجل الأداء'],['⚙','الإعدادات']];
 export default function App(){
- const [items,setItems]=useState<Opp[]>([]), [engines,setEngines]=useState<Engine[]>([]);
- const [error,setError]=useState('');
- async function refresh(){
-  try{
-   const [o,e]=await Promise.all([fetch(API+'/api/opportunities'),fetch(API+'/api/engines')]);
-   if(!o.ok||!e.ok) throw new Error('تعذر جلب بيانات الخادم');
-   const od=await o.json(), ed=await e.json(); setItems(od.opportunities||[]); setEngines(ed); setError((od.provider_errors||[]).map((x:any)=>x.provider+': '+x.error).join(' | '));
-  }catch(err){setError(String(err))}
- }
- useEffect(()=>{refresh(); const t=setInterval(refresh,15000); return()=>clearInterval(t)},[]);
- return <main>
-  <header><div><div className="eyebrow">AUTONOMOUS MARKET INTELLIGENCE</div><h1>QUANT <span>INTELLIGENCE</span> PRO</h1><p>منظومة رصد الفرص المبكرة وتحليل السوق</p></div><div className="mode">● PAPER MODE <small>التداول الحقيقي معطّل</small></div></header>
-  <section className="stats"><article><small>OPPORTUNITIES</small><strong>{items.length}</strong><span>فرص مرصودة</span></article><article><small>ENGINE STATUS</small><strong>{engines.filter(x=>x.status==='ACTIVE').length}/{engines.length}</strong><span>محركات اجتازت الفحص</span></article><article><small>SCAN INTERVAL</small><strong>15s</strong><span>تحديث واجهة الرصد</span></article></section>
-  <section className="sectionHead"><div><h2>غرفة مراقبة الفرص</h2><p>مرشحات أولية — ليست أوامر دخول</p></div><button onClick={refresh}>تحديث الآن ↻</button></section>
-  {error&&<div className="notice">{error}</div>}
-  <section className="cards">{items.slice(0,30).map(x=><article className={'op '+x.classification.toLowerCase()} key={x.symbol+x.provider}><div className="line"><b>{x.symbol}</b><span>{x.classification}</span></div><div className="score">{x.score}<small>/100</small></div><div className="progress"><i style={{width:x.score+'%'}}/></div><p>{x.phase.replace(/_/g,' ')}</p><small>{x.provider} · {x.last_price}</small><ul>{x.evidence.slice(0,3).map(v=><li key={v}>{v}</li>)}</ul><em>{x.risk_note}</em></article>)}</section>
-  <section className="sectionHead"><div><h2>حالة المحركات</h2><p>الحالة مرتبطة بنتيجة فحص حقيقي</p></div></section>
-  <section className="engineGrid">{engines.map(e=><article className="engine" key={e.engine_id}><div><b>{e.name}</b><span className={'status '+e.status.toLowerCase()}>{e.status}</span></div><p>{e.reason}</p><small>{e.provider||'لا يوجد مزود مفعّل'}</small></article>)}</section>
-  <footer>QUANT INTELLIGENCE PRO · BUILD 0.2.0 · PAPER ONLY</footer>
- </main>
+ const [items,S]=useState<O[]>([]),[engines,T]=useState<E[]>([]),[page,P]=useState('الرئيسية'),[filter,F]=useState('الكل'),[err,Q]=useState(''),[busy,B]=useState(false);
+ async function refresh(){B(true);try{const [a,b]=await Promise.all([fetch('/api/opportunities'),fetch('/api/engines')]);if(!a.ok||!b.ok)throw Error('فشل جلب البيانات');const x=await a.json(),y=await b.json();S(x.opportunities||[]);T(Array.isArray(y)?y:[]);Q((x.provider_errors||[]).map((z:any)=>z.provider+': '+z.error).join(' | '));}catch(e){Q(String(e));}finally{B(false)}}
+ useEffect(()=>{refresh();const t=setInterval(refresh,15000);return()=>clearInterval(t)},[]);
+ const active=engines.filter(e=>e.status==='ACTIVE').length,shown=items.filter(x=>filter==='الكل'||(filter==='ذهبي'?x.score>=85:filter==='أخضر'?x.score>=65&&x.score<85:x.score<65));
+ return <main className="shell" dir="rtl">
+ <header className="top"><div className="logo"><strong>♛</strong><div><b>QUANT <i>INTELLIGENCE</i> PRO</b><small>AI QUANTITATIVE MARKET PLATFORM</small></div></div><div className="paper">● PAPER MODE <small>تداول تجريبي فقط · الحقيقي معطّل</small></div><div className="topstatus">● اتصال الخادم · تحديث كل 15 ثانية</div></header>
+ <aside className="side"><div className="sideTitle">مساحات العمل</div>{menu.map(([ic,n])=><button className={page===n?'on':''} onClick={()=>P(n)} key={n}><i>{ic}</i>{n}</button>)}<div className="safe"><b>⬡ وضع التداول</b><strong>Paper / Simulation</strong><small>التداول الحقيقي معطّل</small><em>● بيئة تجريبية آمنة</em></div></aside>
+ <section className="content"><div className="heading"><div><small>AUTONOMOUS MARKET INTELLIGENCE</small><h1>{page==='الرئيسية'?'مركز القيادة الكمية':page}</h1><p>منصة رصد وتحليل الفرص من مصادر البيانات المتاحة</p></div><button onClick={refresh}>{busy?'جار التحديث…':'↻ تحديث الآن'}</button></div>
+ <nav className="markets">{['Crypto','Forex','US Stocks','Indices','Commodities'].map((m,i)=><span className={i===0?'sel':''} key={m}>{['₿','＄','▥','⌁','◆'][i]} {m}</span>)}</nav>
+ <div className="stats"><article><small>الفرص المرصودة</small><b>{items.length}</b><em>من آخر فحص فعلي</em></article><article><small>المحركات النشطة بعد الاختبار</small><b>{active}<sub> / {engines.length}</sub></b><em>حالة مرتبطة بنتيجة الفحص</em></article><article><small>المصادر المرتبطة بالمحركات</small><b>{new Set(engines.map(e=>e.provider).filter(Boolean)).size}</b><em>مزودون مسجلون</em></article><article><small>نمط التشغيل</small><b className="green">PAPER</b><em>التداول الحقيقي معطّل</em></article></div>
+ {err&&<div className="alert">تنبيه مزودي البيانات: {err}</div>}
+ <div className="columns"><section className="panel"><div className="panelhead"><div><h2>♛ غرفة مراقبة الفرص</h2><small>فرص مرصودة — ليست أوامر تداول</small></div><b className="live">● LIVE SCAN</b></div><div className="filters">{['الكل','ذهبي','أخضر','فضي'].map(f=><button className={filter===f?'chosen':''} onClick={()=>F(f)} key={f}>{f}</button>)}</div>{shown.length===0?<div className="empty">⌁<b>لا توجد فرص مطابقة حالياً</b><small>ستظهر الفرص عند وصول بيانات صالحة من المزودين</small></div>:shown.slice(0,20).map(x=><article className="op" key={x.symbol+x.provider}><b className="symbol">{x.symbol}</b><span className="source">{x.provider} · {x.phase?.replace(/_/g,' ')}</span><strong>{x.score}<small>/100</small></strong><div className="meter"><i style={{width:Math.max(0,Math.min(100,x.score))+'%'}}/></div><span className="price">{Number(x.last_price).toLocaleString('en-US',{maximumFractionDigits:8})}</span><small className="risk">{x.risk_note}</small></article>)}</section>
+ <section className="panel"><div className="panelhead"><div><h2>⌬ حالة المحركات</h2><small>لا تفعيل دون اختبار ناجح</small></div><b className="green">{active}/{engines.length}</b></div>{engines.map(e=><article className="engine" key={e.engine_id}><div><b>{e.name}</b><strong className={e.status.toLowerCase()}>{e.status}</strong></div><small>{e.provider||'لا يوجد مزود مرتبط'}</small><p>{e.reason}</p></article>)}</section></div>
+ <div className="bottom"><section className="panel"><h2>◈ مصادر البيانات</h2><div className="providers">{['Bybit','OKX','Binance','Twelve Data','MT5'].map(p=><span key={p}>{p}<small>{engines.some(e=>(e.provider||'').toLowerCase().includes(p.toLowerCase())&&e.status==='ACTIVE')?'اجتاز الفحص':'غير مثبت الاتصال'}</small></span>)}</div></section><section className="panel"><h2>تصنيف الفرص الحالية</h2>{[['ذهبي',items.filter(x=>x.score>=85).length],['أخضر',items.filter(x=>x.score>=65&&x.score<85).length],['فضي',items.filter(x=>x.score<65).length]].map(([n,v])=><p className="classrow" key={String(n)}>{n}<b>{v}</b></p>)}</section></div><footer>QUANT INTELLIGENCE PRO · BUILD 0.2.0 · PAPER ONLY</footer></section></main>
 }
