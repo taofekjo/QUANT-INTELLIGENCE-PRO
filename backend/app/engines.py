@@ -7,6 +7,7 @@ from .providers import (
     bybit_open_interest, bybit_funding_history,
 )
 from .pro_tools import PRO_TOOL_CATALOG
+from .liquidations import collector
 
 _CACHE = {"at": 0.0, "states": None}
 _CACHE_SECONDS = 60.0
@@ -83,8 +84,10 @@ async def engine_registry():
     states.extend([
         state("derivatives", "Derivatives Intelligence", derivatives,
               "نجح فحص أسعار العقود والفائدة المفتوحة والتمويل", "Bybit Linear"),
-        state("liquidations", "Liquidation Stream", False,
-              "يلزم تشغيل جامع WebSocket مستمر قبل إعلان بيانات التصفية مباشرة", "Bybit Public WebSocket", True),
+        state("liquidations", "Liquidation Stream", collector.snapshot()["status"] == "ACTIVE",
+              "اتصال Bybit WebSocket وتأكيد الاشتراك ناجح" if collector.snapshot()["status"] == "ACTIVE"
+              else (collector.snapshot().get("last_error") or "لم يكتمل اتصال WebSocket أو تأكيد الاشتراك"),
+              "Bybit Public WebSocket"),
         state("news", "News & Catalyst Engine", False,
               "موصل الأخبار ومفتاح مزود الأخبار غير مهيئين", "News API", True),
         state("mt5", "MetaTrader 5 Bridge", False,
