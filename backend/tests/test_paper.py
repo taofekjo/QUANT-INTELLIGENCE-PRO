@@ -8,11 +8,15 @@ def test_paper_position_lifecycle_and_pnl(tmp_path, monkeypatch):
     assert opened["status"] == "OPEN"
     closed = paper.close_position(opened["id"], 105)
     assert closed["status"] == "CLOSED"
-    assert closed["realized_pnl"] == 10
+    assert closed["gross_pnl"] == 10
+    assert closed["fees_paid"] > 0
+    assert closed["slippage_cost"] > 0
+    assert closed["realized_pnl"] < closed["gross_pnl"]
     summary = paper.paper_summary()
     assert summary["open_count"] == 0
     assert summary["closed_count"] == 1
-    assert summary["realized_pnl"] == 10
+    assert summary["gross_pnl"] == 10
+    assert summary["realized_pnl"] < 10
 
 def test_paper_rejects_bad_symbol_and_duplicate_close(tmp_path, monkeypatch):
     monkeypatch.setattr(paper, "DB_PATH", str(tmp_path / "paper.sqlite3"))
