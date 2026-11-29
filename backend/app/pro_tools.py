@@ -148,18 +148,67 @@ def mean_reversion_analysis(snapshot: dict[str, Any]) -> dict[str, Any]:
     }
 
 def smart_money_snapshot(book: dict[str, Any], provider: str) -> dict[str, Any]:
-    imbalance = orderbook_imbalance(book or {}, provider)
-    bids = (book or {}).get("b", (book or {}).get("bids", [])) or []
-    asks = (book or {}).get("a", (book or {}).get("asks", [])) or []
-    def total(levels: list) -> float:
-        return sum(fnum(x[1]) for x in levels[:20] if isinstance(x, (list, tuple)) and len(x) > 1)
-    bid_depth, ask_depth = total(bids), total(asks)
+    """Describe visible order-book liquidity using quote notional, spread and depth."""
+    book = book or {}
+    bids = book.get("b", book.get("bids", [])) or []
+    asks = book.get("a", book.get("asks", [])) or []
+
+    def levels(rows: list) -> list[tuple[float, float]]:
+        out = []
+        for row in rows[:50]:
+            try:
+                price, qty = float(row[0]), float(row[1])
+                if price > 0 and qty >= 0:
+                    out.append((price, qty))
+            except (TypeError, ValueError, IndexError):
+                continue
+        return out
+
+    bid_levels, ask_levels = levels(bids), levels(asks)
+    bid_notional = sum(price * qty for price, qty in bid_levels[:20])
+    ask_notional = sum(price * qty for price, qty in ask_levels[:20])
+    total = bid_notional + ask_notional
+    imbalance = round((bid_notional - ask_notional) / total, 4) if total else 0.0
+    best_bid = max((x[0] for x in bid_levels), default=None)
+    best_ask = min((x[0] for x in ask_levels), default=None)
+    mid = (best_bid + best_ask) / 2 if best_bid and best_ask else None
+    spread_pct = ((best_ask - best_bid) / mid * 100) if mid and best_ask >= best_bid else None
+
+    def estimate_slippage(rows: list[tuple[float, float]], quote_amount: float) -> dict[str, Any]:
+        if quote_amount <= 0 or not rows:
+            return {"filled_quote": 0.0, "vwap": None, "slippage_pct": None}
+        remaining, filled_base, filled_quote = quote_amount, 0.0, 0.0
+        for price, qty in rows:
+            available_quote = price * qty
+            take_quote = min(remaining, available_quote)
+            if take_quote <= 0:
+                continue
+            filled_base += take_quote / price
+            filled_quote += take_quote
+            remaining -= take_quote
+            if remaining <= 1e-9:
+                break
+        vwap = filled_quote / filled_base if filled_base else None
+        reference = best_ask if rows is ask_levels else best_bid
+        slippage = abs(vwap - reference) / reference * 100 if vwap and reference else None
+        return {"filled_quote": round(filled_quote, 4), "vwap": vwap,
+                "slippage_pct": round(slippage, 5) if slippage is not None else None,
+                "fully_filled": remaining <= 1e-9}
+
     return {
-        "provider": provider, "bid_depth_top20": bid_depth, "ask_depth_top20": ask_depth,
+        "provider": provider,
+        "bid_depth_top20_quote": round(bid_notional, 4),
+        "ask_depth_top20_quote": round(ask_notional, 4),
         "imbalance": imbalance,
         "bias": "BID_DOMINANT" if imbalance >= 0.15 else "ASK_DOMINANT" if imbalance <= -0.15 else "BALANCED",
+        "best_bid": best_bid, "best_ask": best_ask,
+        "spread_pct": round(spread_pct, 5) if spread_pct is not None else None,
+        "slippage_estimates": {
+            "buy_1000_quote": estimate_slippage(ask_levels, 1000),
+            "sell_1000_quote": estimate_slippage(bid_levels, 1000),
+        },
         "levels": {"bids": bids[:10], "asks": asks[:10]},
-        "warning": "اختلال الدفتر لقطة لحظية قابلة للتغيير ولا يثبت وجود نية مؤسسية أو أوامر منفذة.",
+        "warning": "تحليل لقطة دفتر الأوامر المرئية فقط؛ لا يكشف الأوامر المخفية أو النية المؤسسية وقد تتغير السيولة فوراً.",
     }
 
 def momentum_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
