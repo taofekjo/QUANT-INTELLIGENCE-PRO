@@ -60,7 +60,7 @@ class BybitLiquidationCollector:
                 self.symbols = [str(x["symbol"]) for x in ranked[:20]]
                 if not self.symbols:
                     raise RuntimeError("Bybit returned no linear USDT symbols for liquidation subscription")
-                topics = [f"liquidation.{symbol}" for symbol in self.symbols]
+                topics = [f"allLiquidation.{symbol}" for symbol in self.symbols]
                 uri = "wss://stream.bybit.com/v5/public/linear"
                 async with websockets.connect(uri, ping_interval=20, ping_timeout=20, close_timeout=5, max_queue=512) as ws:
                     await ws.send(json.dumps({"op": "subscribe", "args": topics}))
@@ -75,7 +75,7 @@ class BybitLiquidationCollector:
                             if not self.subscribed:
                                 raise RuntimeError(f"Bybit rejected liquidation subscription: {message}")
                         topic = str(message.get("topic", ""))
-                        if topic.startswith("liquidation."):
+                        if topic.startswith("allLiquidation."):
                             fallback = topic.split(".", 1)[1]
                             data = message.get("data") or []
                             if isinstance(data, dict):
