@@ -50,3 +50,56 @@ async def okx_orderbook(inst_id: str, depth: int = 50) -> dict:
     if payload.get("code") != "0":
         raise RuntimeError(f"OKX orderbook error: {payload.get('msg', 'unknown')}")
     return (payload.get("data") or [{}])[0]
+
+async def bybit_linear_tickers() -> list[dict[str, Any]]:
+    payload = await _get(f"{BYBIT}/v5/market/tickers", {"category": "linear"})
+    if payload.get("retCode") != 0:
+        raise RuntimeError(f"Bybit linear ticker error: {payload.get('retMsg', 'unknown')}")
+    return payload.get("result", {}).get("list", [])
+
+async def okx_swap_tickers() -> list[dict[str, Any]]:
+    payload = await _get(f"{OKX}/api/v5/market/tickers", {"instType": "SWAP"})
+    if payload.get("code") != "0":
+        raise RuntimeError(f"OKX swap ticker error: {payload.get('msg', 'unknown')}")
+    return payload.get("data", [])
+
+async def bybit_recent_trades(symbol: str, category: str = "spot", limit: int = 100) -> list[dict[str, Any]]:
+    payload = await _get(f"{BYBIT}/v5/market/recent-trade",
+                         {"category": category, "symbol": symbol, "limit": min(max(limit, 1), 1000)})
+    if payload.get("retCode") != 0:
+        raise RuntimeError(f"Bybit recent trades error: {payload.get('retMsg', 'unknown')}")
+    return payload.get("result", {}).get("list", [])
+
+async def okx_recent_trades(inst_id: str, limit: int = 100) -> list[dict[str, Any]]:
+    payload = await _get(f"{OKX}/api/v5/market/trades",
+                         {"instId": inst_id, "limit": str(min(max(limit, 1), 500))})
+    if payload.get("code") != "0":
+        raise RuntimeError(f"OKX recent trades error: {payload.get('msg', 'unknown')}")
+    return payload.get("data", [])
+
+async def bybit_open_interest(symbol: str, interval_time: str = "5min", limit: int = 50) -> list[dict[str, Any]]:
+    payload = await _get(f"{BYBIT}/v5/market/open-interest",
+                         {"category": "linear", "symbol": symbol, "intervalTime": interval_time,
+                          "limit": min(max(limit, 1), 200)})
+    if payload.get("retCode") != 0:
+        raise RuntimeError(f"Bybit open interest error: {payload.get('retMsg', 'unknown')}")
+    return payload.get("result", {}).get("list", [])
+
+async def bybit_funding_history(symbol: str, limit: int = 20) -> list[dict[str, Any]]:
+    payload = await _get(f"{BYBIT}/v5/market/funding/history",
+                         {"category": "linear", "symbol": symbol, "limit": min(max(limit, 1), 200)})
+    if payload.get("retCode") != 0:
+        raise RuntimeError(f"Bybit funding history error: {payload.get('retMsg', 'unknown')}")
+    return payload.get("result", {}).get("list", [])
+
+async def okx_funding_rate(inst_id: str) -> dict[str, Any]:
+    payload = await _get(f"{OKX}/api/v5/public/funding-rate", {"instId": inst_id})
+    if payload.get("code") != "0":
+        raise RuntimeError(f"OKX funding rate error: {payload.get('msg', 'unknown')}")
+    return (payload.get("data") or [{}])[0]
+
+async def okx_open_interest(inst_id: str) -> dict[str, Any]:
+    payload = await _get(f"{OKX}/api/v5/public/open-interest", {"instType": "SWAP", "instId": inst_id})
+    if payload.get("code") != "0":
+        raise RuntimeError(f"OKX open interest error: {payload.get('msg', 'unknown')}")
+    return (payload.get("data") or [{}])[0]
