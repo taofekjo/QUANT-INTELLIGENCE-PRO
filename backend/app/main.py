@@ -1,41 +1,98 @@
 import asyncio
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+import re
 from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
 from .config import settings
-from .providers import (bybit_tickers, okx_tickers, bybit_klines, okx_candles,
-                        bybit_orderbook, okx_orderbook)
+from .providers import (
+    bybit_tickers, okx_tickers, bybit_klines, okx_candles,
+    bybit_orderbook, okx_orderbook, bybit_linear_tickers,
+    okx_swap_tickers, bybit_open_interest, bybit_funding_history,
+    okx_funding_rate, okx_open_interest,
+)
 from .scanner import scan_bybit, scan_okx, enrich_opportunity
 from .engines import engine_registry
+from .pro_tools import (
+    PRO_TOOL_CATALOG, technical_snapshot, market_overview,
+    mean_reversion_analysis, smart_money_snapshot, momentum_snapshot,
+    build_trade_signal,
+)
+from .paper import (
+    initialize_paper_store, list_positions, open_position,
+    close_position, paper_summary,
+)
 
-app = FastAPI(title=settings.app_name, version="0.2.0")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173","http://127.0.0.1:5173"],
-                   allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app = FastAPI(title=settings.app_name, version="0.3.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
+)
+initialize_paper_store()
+
+class PaperOpenRequest(BaseModel):
+    symbol: str = Field(min_length=3, max_length=30)
+    side: Literal["LONG", "SHORT"]
+    quantity: float = Field(gt=0, le=1_000_000_000)
+    entry_price: float = Field(gt=0, le=1_000_000_000_000)
+
+class PaperCloseRequest(BaseModel):
+    exit_price: float = Field(gt=0, le=1_000_000_000_000)
+
+def _okx_inst_id(symbol: str) -> str:
+    symbol = symbol.upper().strip()
+    if "-" in symbol:
+        return symbol
+    if symbol.endswith("USDT"):
+        return symbol[:-4] + "-USDT"
+    return symbol
+
+def _clean_symbol(value: str) -> str:
+    symbol = value.upper().strip()
+    if not re.fullmatch(r"[A-Z0-9]{2,26}(?:-USDT)?", symbol):
+        raise HTTPException(status_code=422, detail="Invalid trading symbol")
+    return symbol
 
 @app.get("/")
 async def root():
     frontend_index = Path(__file__).resolve().parents[1] / "frontend_dist" / "index.html"
     if frontend_index.exists():
         return FileResponse(frontend_index)
-    return {"name":settings.app_name,"version":"0.2.0","mode":"paper","live_trading_enabled":False}
+    return {"name": settings.app_name, "version": "0.3.0", "mode": "paper", "live_trading_enabled": False}
 
 @app.get("/api/health")
 async def health():
-    return {"status":"ok","mode":"paper","live_trading_enabled":False}
+    return {"status": "ok", "mode": "paper", "live_trading_enabled": False, "version": "0.3.0"}
 
 @app.get("/api/engines")
 async def engines():
     return await engine_registry()
 
+@app.get("/api/pro-tools")
+async def pro_tools_catalog():
+    return {
+        "count": len(PRO_TOOL_CATALOG),
+        "tools": PRO_TOOL_CATALOG,
+        "mode": "paper",
+        "live_trading_enabled": False,
+        "note": "جاهزية الكود لا تعني نجاح مصدر البيانات؛ نفّذ الأداة للتحقق من اتصالها الفعلي.",
+    }
+
 async def _enrich(item, provider):
     try:
         if provider == "Bybit":
-            candles, book = await asyncio.gather(bybit_klines(item.symbol), bybit_orderbook(item.symbol))
+            candles, book = await asyncio.gather(
+                bybit_klines(item.symbol.replace("-", "")),
+                bybit_orderbook(item.symbol.replace("-", "")),
+            )
             return enrich_opportunity(item, candles, book, "bybit")
-        inst = item.symbol.replace("-", "")
-        candles, book = await asyncio.gather(okx_candles(item.symbol), okx_orderbook(item.symbol))
+        inst_id = _okx_inst_id(item.symbol)
+        candles, book = await asyncio.gather(okx_candles(inst_id), okx_orderbook(inst_id))
         return enrich_opportunity(item, candles, book, "okx")
     except Exception as exc:
         item.risk_note = f"تعذر استكمال تحليل الشموع/الدفتر: {type(exc).__name__}: {exc}"
@@ -46,24 +103,213 @@ async def _enrich(item, provider):
 @app.get("/api/opportunities")
 async def opportunities():
     results, errors = [], []
-    try: results.extend(scan_bybit(await bybit_tickers()))
-    except Exception as exc: errors.append({"provider":"Bybit","error":f"{type(exc).__name__}: {exc}"})
-    try: results.extend(scan_okx(await okx_tickers()))
-    except Exception as exc: errors.append({"provider":"OKX","error":f"{type(exc).__name__}: {exc}"})
+    try:
+        results.extend(scan_bybit(await bybit_tickers()))
+    except Exception as exc:
+        errors.append({"provider": "Bybit", "error": f"{type(exc).__name__}: {exc}"})
+    try:
+        results.extend(scan_okx(await okx_tickers()))
+    except Exception as exc:
+        errors.append({"provider": "OKX", "error": f"{type(exc).__name__}: {exc}"})
     best = {}
     for item in results:
         key = item.symbol.replace("-", "")
-        if key not in best or item.score > best[key].score: best[key] = item
-    candidates = sorted(best.values(),key=lambda x:x.score,reverse=True)[:25]
+        if key not in best or item.score > best[key].score:
+            best[key] = item
+    candidates = sorted(best.values(), key=lambda x: x.score, reverse=True)[:25]
     semaphore = asyncio.Semaphore(6)
     async def guarded(item):
-        async with semaphore: return await _enrich(item,item.provider)
+        async with semaphore:
+            return await _enrich(item, item.provider)
     enriched = await asyncio.gather(*(guarded(x) for x in candidates))
-    ordered = sorted(enriched,key=lambda x:x.score,reverse=True)
-    return {"mode":"paper","live_trading_enabled":False,"count":len(ordered),
-            "opportunities":ordered,"provider_errors":errors,
-            "analysis_note":"تحليل مرشحين محدود إلى 25 رمزاً في كل تحديث لتقليل ضغط واجهات المزودين."}
+    ordered = sorted(enriched, key=lambda x: x.score, reverse=True)
+    return {
+        "mode": "paper", "live_trading_enabled": False,
+        "count": len(ordered), "opportunities": ordered,
+        "provider_errors": errors,
+        "analysis_note": "تحليل مرشحين محدود إلى 25 رمزاً في كل تحديث لتقليل ضغط واجهات المزودين.",
+    }
 
+async def _market_rows():
+    rows, errors = [], []
+    bybit, okx = await asyncio.gather(bybit_tickers(), okx_tickers(), return_exceptions=True)
+    if isinstance(bybit, Exception):
+        errors.append({"provider": "Bybit", "error": str(bybit)})
+    else:
+        rows.extend((x, "Bybit") for x in bybit)
+    if isinstance(okx, Exception):
+        errors.append({"provider": "OKX", "error": str(okx)})
+    else:
+        rows.extend((x, "OKX") for x in okx)
+    return rows, errors
+
+async def _chart_snapshot(symbol: str, provider: str, interval: str = "5", limit: int = 120):
+    if provider == "Bybit":
+        rows = await bybit_klines(symbol.replace("-", ""), interval=interval, limit=limit)
+        snapshot = technical_snapshot(rows, "bybit")
+    else:
+        bars = {"1": "1m", "5": "5m", "15": "15m", "30": "30m", "60": "1H", "240": "4H", "D": "1D"}
+        rows = await okx_candles(_okx_inst_id(symbol), bar=bars.get(interval, interval + "m"), limit=limit)
+        snapshot = technical_snapshot(rows, "okx")
+    snapshot["symbol"] = symbol
+    snapshot["timeframe"] = interval
+    return snapshot
+
+@app.get("/api/pro-tools/{tool_id}")
+async def run_pro_tool(
+    tool_id: str,
+    symbol: str = Query(default="BTCUSDT", min_length=3, max_length=30),
+    provider: Literal["Bybit", "OKX"] = "Bybit",
+):
+    valid_ids = {x["tool_id"] for x in PRO_TOOL_CATALOG}
+    if tool_id not in valid_ids:
+        raise HTTPException(status_code=404, detail="Professional tool not found")
+    symbol = _clean_symbol(symbol)
+
+    if tool_id in {"vip-filter", "strategy-basket", "trade-signals"}:
+        result = await opportunities()
+        opportunities_list = [x.model_dump() for x in result["opportunities"]]
+        if tool_id == "vip-filter":
+            return {"tool_id": tool_id, "count": len(opportunities_list), "results": opportunities_list,
+                    "provider_errors": result["provider_errors"], "mode": "paper"}
+        if tool_id == "strategy-basket":
+            ranked = [x for x in opportunities_list if x["score"] >= 45][:8]
+            score_total = sum(max(x["score"], 0) for x in ranked)
+            basket = [
+                {**x, "initial_weight_pct": round((max(x["score"], 0) / score_total * 100), 2) if score_total else 0}
+                for x in ranked
+            ]
+            return {"tool_id": tool_id, "count": len(basket), "basket": basket,
+                    "weight_note": "الأوزان أولية حسب الدرجة فقط؛ لم يجر حساب الارتباط بين الأصول.",
+                    "mode": "paper"}
+        candidates = [x for x in opportunities_list if x["score"] >= 45][:8]
+        async def signal_for(item):
+            try:
+                snap = await _chart_snapshot(item["symbol"], item["provider"], "5", 100)
+                signal = build_trade_signal(snap, item["symbol"])
+                signal["scanner_score"] = item["score"]
+                signal["classification"] = item["classification"]
+                return signal
+            except Exception as exc:
+                return {"symbol": item["symbol"], "status": "DATA_ERROR", "reason": str(exc)}
+        signals = await asyncio.gather(*(signal_for(x) for x in candidates))
+        return {"tool_id": tool_id, "count": len(signals), "signals": signals,
+                "mode": "paper", "live_trading_enabled": False}
+
+    if tool_id in {"coin-directory", "volume-scanner", "market-report"}:
+        rows, errors = await _market_rows()
+        if not rows:
+            return {"tool_id": tool_id, "count": 0, "results": [], "provider_errors": errors}
+        from .pro_tools import _ticker_view
+        tickers = [view for row, source in rows if (view := _ticker_view(row, source))]
+        if tool_id == "coin-directory":
+            unique = {}
+            for item in tickers:
+                key = item["symbol"].replace("-", "")
+                if key not in unique or item["provider"] == "Bybit":
+                    unique[key] = item
+            results = sorted(unique.values(), key=lambda x: x["turnover_24h"], reverse=True)
+            return {"tool_id": tool_id, "count": len(results), "results": results[:500], "provider_errors": errors}
+        if tool_id == "volume-scanner":
+            results = sorted(tickers, key=lambda x: x["turnover_24h"], reverse=True)[:100]
+            return {"tool_id": tool_id, "count": len(results), "results": results, "provider_errors": errors}
+        by_provider = {
+            source: market_overview([row for row, name in rows if name == source], source)
+            for source in ("Bybit", "OKX")
+            if any(name == source for _, name in rows)
+        }
+        return {"tool_id": tool_id, "providers": by_provider, "provider_errors": errors}
+
+    if tool_id in {"smart-chart", "smart-chart-alpha", "smart-chart-mtf", "mean-reversion", "alpha-momentum", "spot-momentum", "smart-money"}:
+        if tool_id == "smart-chart-mtf":
+            timeframes = [("5m", "5"), ("15m", "15"), ("1h", "60"), ("4h", "240")]
+            async def one(label, interval):
+                return label, await _chart_snapshot(symbol, provider, interval, 120)
+            values = await asyncio.gather(*(one(label, interval) for label, interval in timeframes), return_exceptions=True)
+            frames = {}
+            for value in values:
+                if isinstance(value, Exception):
+                    continue
+                frames[value[0]] = value[1]
+            if not frames:
+                raise HTTPException(status_code=502, detail="تعذر جلب أطر الشموع من المزود")
+            trends = {tf: ("BULLISH" if snap.get("indicators", {}).get("ema20") and snap["last_price"] > snap["indicators"]["ema20"]
+                          else "BEARISH" if snap.get("indicators", {}).get("ema20") else "UNKNOWN")
+                      for tf, snap in frames.items()}
+            return {"tool_id": tool_id, "symbol": symbol, "timeframes": frames, "trend_alignment": trends}
+        interval = "1" if tool_id in {"alpha-momentum", "spot-momentum"} else "5"
+        snap = await _chart_snapshot(symbol, provider, interval, 120)
+        if not snap.get("ready"):
+            return {"tool_id": tool_id, "symbol": symbol, **snap}
+        if tool_id == "smart-chart":
+            return {"tool_id": tool_id, **snap}
+        if tool_id == "smart-chart-alpha":
+            atr_pct = snap["indicators"].get("atr_pct") or 0
+            rvol = snap["indicators"].get("relative_volume") or 0
+            flags = []
+            if atr_pct >= 3:
+                flags.append("HIGH_VOLATILITY")
+            if rvol >= 2:
+                flags.append("UNUSUAL_VOLUME")
+            if not flags:
+                flags.append("NO_ALPHA_RISK_TRIGGER")
+            return {"tool_id": tool_id, **snap, "risk_flags": flags,
+                    "risk_level": "HIGH" if atr_pct >= 3 or rvol >= 2 else "NORMAL"}
+        if tool_id == "mean-reversion":
+            return {"tool_id": tool_id, **mean_reversion_analysis(snap)}
+        if tool_id in {"alpha-momentum", "spot-momentum"}:
+            return {"tool_id": tool_id, "symbol": symbol, "timeframe": interval,
+                    **momentum_snapshot(snap)}
+        book = await (bybit_orderbook(symbol.replace("-", "")) if provider == "Bybit"
+                      else okx_orderbook(_okx_inst_id(symbol)))
+        return {"tool_id": tool_id, "symbol": symbol, **smart_money_snapshot(book, provider)}
+
+    raise HTTPException(status_code=501, detail="Tool implementation is not available")
+
+@app.get("/api/derivatives/{symbol}")
+async def derivatives_snapshot(symbol: str):
+    symbol = _clean_symbol(symbol).replace("-", "")
+    tasks = await asyncio.gather(
+        bybit_linear_tickers(), bybit_open_interest(symbol), bybit_funding_history(symbol),
+        return_exceptions=True,
+    )
+    names = ("tickers", "open_interest", "funding_history")
+    data, errors = {}, []
+    for name, value in zip(names, tasks):
+        if isinstance(value, Exception):
+            errors.append({"source": name, "error": str(value)})
+        else:
+            data[name] = value
+    ticker = next((x for x in data.get("tickers", []) if x.get("symbol") == symbol), None)
+    return {
+        "symbol": symbol, "provider": "Bybit linear public market data",
+        "ticker": ticker, "open_interest": data.get("open_interest", []),
+        "funding_history": data.get("funding_history", []),
+        "provider_errors": errors, "mode": "paper", "live_trading_enabled": False,
+    }
+
+@app.get("/api/paper/positions")
+async def paper_positions(status: Literal["OPEN", "CLOSED"] | None = None):
+    return {"mode": "paper", "live_trading_enabled": False,
+            "positions": list_positions(status), "summary": paper_summary()}
+
+@app.post("/api/paper/positions")
+async def paper_open(request: PaperOpenRequest):
+    try:
+        position = open_position(request.symbol, request.side, request.quantity, request.entry_price)
+        return {"mode": "paper", "live_trading_enabled": False, "position": position}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+@app.post("/api/paper/positions/{position_id}/close")
+async def paper_close(position_id: int, request: PaperCloseRequest):
+    try:
+        position = close_position(position_id, request.exit_price)
+        return {"mode": "paper", "live_trading_enabled": False, "position": position}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 # In production the React build is copied into /app/frontend_dist.
 # API routes are registered before the static mount so /api remains authoritative.
