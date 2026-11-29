@@ -54,7 +54,8 @@ def test_smart_money_book_imbalance_is_explicitly_a_snapshot():
     assert result["bid_depth_top20_quote"] == 1500
     assert result["ask_depth_top20_quote"] == 505
     assert result["spread_pct"] is not None
-    assert result["slippage_estimates"]["buy_1000_quote"]["fully_filled"]
+    assert result["slippage_estimates"]["buy_1000_quote"]["fully_filled"] is False
+    assert result["slippage_estimates"]["buy_1000_quote"]["filled_quote"] == 505.0
     assert "لا يثبت" in result["warning"]
 
 def test_market_overview_counts_breadth_and_ranks_tickers():
