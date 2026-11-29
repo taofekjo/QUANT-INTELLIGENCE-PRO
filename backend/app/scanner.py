@@ -26,7 +26,7 @@ def evaluate_ticker(row: dict, provider: str, symbol_key: str, price_key: str,
         symbol=symbol, score=score, classification="WATCH",
         phase="AWAITING_EARLY_ANALYSIS", evidence=evidence,
         risk_note="فرز أولي فقط؛ ينتظر فحص الشموع ودفتر الأوامر.",
-        last_price=price, provider=provider
+        last_price=price, provider=provider, change_24h_pct=change
     )
 
 def enrich_opportunity(base, candles, book, provider):
@@ -74,13 +74,12 @@ def enrich_opportunity(base, candles, book, provider):
         score -= 22
         evidence.append("اختراق حدث بالفعل؛ خفض التقييم لمنع مطاردة الحركة")
     atr_pct = float(structure.get("atr_pct") or 0)
+    if base.change_24h_pct > 12:
+        score -= 25
+        evidence.append("تم خفض التقييم: ارتفاع يومي يتجاوز 12% واحتمال تأخر الإشارة")
     if atr_pct > 4:
         score -= 15
         evidence.append("تقلب مرتفع جداً يضعف جودة الدخول المبكر")
-    change = next((float(x.split(":")[1]) for x in evidence if x.startswith("CHANGE24H:")), None)
-    if change is not None and change > 12:
-        score -= 25
-        evidence.append("تم رفض الحركة اليومية المتأخرة")
     score = round(max(0, min(100, score)), 1)
     if score >= 75:
         classification, phase = "GOLD", "EARLY_PRE_BREAKOUT"
