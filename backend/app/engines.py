@@ -109,6 +109,7 @@ async def engine_registry(force: bool = False):
         "market-report": (spot, "أسعار Spot", ("bybit_spot", "okx_spot")),
         "strategy-basket": (spot and candles, "أسعار Spot + تحليل الشموع", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m")),
         "trade-signals": (spot and candles and depth, "أسعار + شموع + دفتر أوامر", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m", "bybit_book", "okx_book")),
+        "futures-radar": (checks["linear"]["ok"] and checks["bybit_5m"]["ok"] and checks["bybit_book"]["ok"], "عقود Bybit Linear + شموع ودفتر العقود", ("linear", "bybit_5m", "bybit_book")),
     }
     for tool_id, (ok, reason, keys) in tool_checks.items():
         info = catalog[tool_id]
