@@ -49,5 +49,32 @@ function App(){
  <footer>QUANT INTELLIGENCE PRO · DIGITAL ASSETS ONLY · PAPER TRADING</footer></main></div>
 }
 function Positions({rows,onClose,all=false}:{rows:Position[];onClose:(p:Position)=>void;all?:boolean}){return <section className="panel"><h2>{all?'سجل المراكز':'المراكز المفتوحة'} ({rows.length})</h2>{rows.length?rows.map(p=><div className="positionRow" key={p.id}><b>{p.symbol} · {p.side}</b><span>{p.status}</span><small>الكمية {fmt(p.quantity)} · الدخول {fmt(p.entry_price)} · {p.opened_at}</small>{p.status==='OPEN'&&<button onClick={()=>onClose(p)}>إغلاق تجريبي</button>}{p.status==='CLOSED'&&<strong>PnL {fmt(p.realized_pnl)}</strong>}</div>):<div className="emptyState">لا توجد مراكز في هذا السجل.</div>}</section>}
-function Output({data}:{data:any}){if(!data)return <div className="emptyState">لم تصل نتيجة بعد.</div>;if(data.error)return <div className="notice warn">{data.error}</div>;if(data.ready===false)return <div className="notice warn">{data.reason||'بيانات غير كافية'} · عدد الشموع: {data.candle_count??'—'}</div>;const rows=data.results||data.basket||data.signals||data.opportunities||data.events||[];return <div className="output"><pre>{JSON.stringify(data,null,2)}</pre>{Array.isArray(rows)&&rows.length>0&&<div className="resultRows">{rows.slice(0,40).map((r:any,i)=><div key={r.symbol||r.id||i}><b>{r.symbol||r.name||'نتيجة '+(i+1)}</b><span>{r.phase||r.status||r.classification||''}</span><strong>{fmt(r.score??r.price??r.last_price)}</strong></div>)}</div>}</div>}
+function Output({data}:{data:any}){
+ if(!data)return <div className="emptyState">لم تصل نتيجة بعد.</div>;
+ if(data.error)return <div className="notice warn">{data.error}</div>;
+ if(data.ready===false)return <div className="notice warn">{data.reason||'بيانات غير كافية'} · عدد الشموع: {data.candle_count??'—'}</div>;
+ const raw=data.results||data.basket||data.signals||data.opportunities||data.events||[];
+ const norm=(v:any)=>String(v||'').toUpperCase().replaceAll('-','');
+ const grouped=new Map<string,any>();
+ (Array.isArray(raw)?raw:[]).forEach((r:any)=>{const key=norm(r.symbol||r.instId||r.name||r.id);if(!key)return;const prev=grouped.get(key);if(!prev)grouped.set(key,{...r,sources:[r]});else{prev.sources.push(r);if((r.provider==='Bybit')||(r.score||0)>(prev.score||0))Object.assign(prev,{...r,sources:prev.sources});}});
+ const rows=[...grouped.values()].slice(0,60);
+ const fmtPrice=(v:any)=>v==null?'—':fmt(v);
+ return <div className="output">
+  {data.symbol&&<div className="resultHero"><b>{data.symbol}</b><span>{data.provider||data.tool_id||'نتيجة التحليل'}</span>{data.last_price!=null&&<strong>{fmtPrice(data.last_price)}</strong>}</div>}
+  {data.indicators&&<div className="metricGrid">{Object.entries(data.indicators).filter(([k,v])=>v!=null).map(([k,v])=><div key={k}><small>{({ema9:'EMA 9',ema20:'EMA 20',ema50:'EMA 50',rsi14:'RSI 14',macd:'MACD',macd_signal:'MACD Signal',atr_pct:'ATR %',relative_volume:'الحجم النسبي'}) as any}[k]||k}</small><b>{typeof v==='number'?fmt(v):String(v)}</b></div>)}</div>}
+  {data.levels&&<div className="metricGrid"><div><small>الدعم</small><b>{fmtPrice(data.levels.support)}</b></div><div><small>المقاومة</small><b>{fmtPrice(data.levels.resistance)}</b></div></div>}
+  {data.trend_alignment&&<div className="metricGrid">{Object.entries(data.trend_alignment).map(([k,v])=><div key={k}><small>{k}</small><b>{String(v)}</b></div>)}</div>}
+  {data.complete===false&&<div className="notice warn">تحليل متعدد الأطر جزئي؛ الأطر الناقصة: {Object.keys(data.missing_timeframes||{}).join('، ')}</div>}
+  {data.provider_errors?.length>0&&<div className="notice warn">تعذر جلب بعض المصادر: {data.provider_errors.map((x:any)=>x.provider||x.source).join('، ')}</div>}
+  {Array.isArray(rows)&&rows.length>0&&<div className="resultRows">{rows.map((r:any,i:number)=><div className="resultCard" key={norm(r.symbol)||r.id||i}><div className="resultTop"><b>{r.symbol||r.name||'نتيجة '+(i+1)}</b><span>{r.phase||r.status||r.classification||''}</span><strong>{fmtPrice(r.score??r.price??r.last_price)}</strong></div>
+   {r.sources?.length>1&&<div className="providerCompare">{r.sources.map((s:any,j:number)=><span key={j}>{s.provider||'مصدر'}: {fmtPrice(s.price??s.last_price)}</span>)}</div>}
+   {r.change_24h_pct!=null&&<small>تغير 24س: {fmtPrice(r.change_24h_pct)}%</small>}
+   {r.evidence?.length>0&&<small>{r.evidence.slice(0,3).join(' · ')}</small>}
+   {r.metrics&&<div className="metricChips">{Object.entries(r.metrics).filter(([k,v])=>v!=null&&typeof v!=='object').slice(0,6).map(([k,v])=><span key={k}>{k}: {typeof v==='number'?fmt(v):String(v)}</span>)}</div>}
+  </div>)}</div>}
+  {!rows.length&&!data.indicators&&!data.providers&&<div className="emptyState">وصلت الاستجابة، لكن لا توجد نتائج قابلة للعرض.</div>}
+  {data.providers&&<div className="metricGrid">{Object.entries(data.providers).map(([name,v]:any)=><div key={name}><small>{name}</small><b>{v?.ticker?.last||v?.ticker?.lastPrice||'بيانات المشتقات'}</b></div>)}</div>}
+  <details className="diagnostics"><summary>تفاصيل التشخيص الخام (للمطور فقط)</summary><pre>{JSON.stringify(data,null,2)}</pre></details>
+ </div>;
+}
 export default App;
