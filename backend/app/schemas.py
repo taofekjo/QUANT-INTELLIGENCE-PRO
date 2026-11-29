@@ -17,3 +17,4 @@ class Opportunity(BaseModel):
     risk_note: str
     last_price: float
     provider: str
+    change_24h_pct: float = 0.0

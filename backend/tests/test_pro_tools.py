@@ -51,7 +51,12 @@ def test_smart_money_book_imbalance_is_explicitly_a_snapshot():
     result = smart_money_snapshot({"b": [["100", "15"]], "a": [["101", "5"]]}, "Bybit")
     assert result["imbalance"] > 0
     assert result["bias"] == "BID_DOMINANT"
-    assert "لا يثبت" in result["warning"]
+    assert result["bid_depth_top20_quote"] == 1500
+    assert result["ask_depth_top20_quote"] == 505
+    assert result["spread_pct"] is not None
+    assert result["slippage_estimates"]["buy_1000_quote"]["fully_filled"] is False
+    assert result["slippage_estimates"]["buy_1000_quote"]["filled_quote"] == 505.0
+    assert "لا يكشف" in result["warning"]
 
 def test_market_overview_counts_breadth_and_ranks_tickers():
     rows = [
