@@ -1,15 +1,39 @@
+import asyncio
 import httpx
 from typing import Any
 
-TIMEOUT = 10.0
+TIMEOUT = 12.0
+MAX_ATTEMPTS = 3
 BYBIT = "https://api.bybit.com"
 OKX = "https://www.okx.com"
 
 async def _get(url: str, params: dict) -> dict:
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-        response = await client.get(url, params=params)
-        response.raise_for_status()
-        return response.json()
+    """Bounded retry for transient exchange/network failures; never retries API business errors."""
+    last_error = None
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(TIMEOUT, connect=5.0),
+                headers={"User-Agent": "QUANT-INTELLIGENCE-PRO/0.4"},
+                follow_redirects=True,
+            ) as client:
+                response = await client.get(url, params=params)
+                if response.status_code == 429 or response.status_code >= 500:
+                    response.raise_for_status()
+                response.raise_for_status()
+                payload = response.json()
+                if not isinstance(payload, dict):
+                    raise RuntimeError("Exchange returned a non-object JSON payload")
+                return payload
+        except (httpx.TimeoutException, httpx.NetworkError, httpx.HTTPStatusError) as exc:
+            last_error = exc
+            retryable = not isinstance(exc, httpx.HTTPStatusError) or (
+                exc.response.status_code == 429 or exc.response.status_code >= 500
+            )
+            if not retryable or attempt + 1 >= MAX_ATTEMPTS:
+                raise
+            await asyncio.sleep(0.35 * (2 ** attempt))
+    raise RuntimeError(f"Exchange request failed after retries: {last_error}")
 
 async def bybit_tickers(category: str = "spot") -> list[dict[str, Any]]:
     payload = await _get(f"{BYBIT}/v5/market/tickers", {"category": category})
