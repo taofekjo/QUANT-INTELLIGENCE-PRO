@@ -59,6 +59,28 @@ class EngineSupervisorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["status"], "ACTIVE")
         self.assertEqual(state["success_count"], 1)
 
+    async def test_manual_engine_is_runnable_without_being_auto_scheduled(self):
+        supervisor = EngineSupervisor()
+        supervisor.register("manual-tool", "Manual Tool", 300, lambda: self._result(), scheduled=False)
+        await supervisor.start()
+        snapshot = supervisor.snapshot()
+        self.assertEqual(snapshot["registered_count"], 1)
+        self.assertEqual(snapshot["scheduled_count"], 0)
+        self.assertEqual(snapshot["manual_count"], 1)
+        self.assertFalse(snapshot["scheduler_running"])
+        state = await supervisor.run_once("manual-tool")
+        self.assertEqual(state["status"], "ACTIVE")
+        await supervisor.stop()
+
+    async def test_unready_tool_result_is_not_marked_active(self):
+        async def unready():
+            return {"ready": False, "reason": "insufficient candles"}
+        supervisor = EngineSupervisor()
+        supervisor.register("chart", "Chart", 300, unready, scheduled=False)
+        state = await supervisor.run_once("chart")
+        self.assertEqual(state["status"], "DEGRADED")
+        self.assertIn("insufficient candles", state["last_error"])
+
     async def test_overlapping_run_is_skipped(self):
         entered = asyncio.Event()
         release = asyncio.Event()

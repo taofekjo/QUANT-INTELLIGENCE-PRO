@@ -17,15 +17,18 @@ class EngineSupervisor:
 
     def __init__(self) -> None:
         self._runners: dict[str, tuple[str, int, Runner]] = {}
+        self._scheduled: set[str] = set()
         self._states: dict[str, dict[str, Any]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._tasks: list[asyncio.Task] = []
         self._stopping = asyncio.Event()
 
-    def register(self, engine_id: str, name: str, interval_seconds: int, runner: Runner) -> None:
+    def register(self, engine_id: str, name: str, interval_seconds: int, runner: Runner, *, scheduled: bool = True) -> None:
         if engine_id in self._runners:
             raise ValueError(f"Duplicate engine registration: {engine_id}")
         self._runners[engine_id] = (name, max(30, int(interval_seconds)), runner)
+        if scheduled:
+            self._scheduled.add(engine_id)
         self._locks[engine_id] = asyncio.Lock()
         self._states[engine_id] = {
             "engine_id": engine_id, "name": name, "status": "BUILDING",
@@ -77,7 +80,11 @@ class EngineSupervisor:
         """Do not mark a scheduled engine ACTIVE when every provider failed."""
         if not isinstance(result, dict):
             raise RuntimeError("Runner returned no structured result")
-        errors = result.get("provider_errors") or []
+        if result.get("ready") is False:
+            raise RuntimeError(str(result.get("reason") or "Required market data is not ready"))
+        if str(result.get("status") or "").upper() in {"DATA_ERROR", "DISABLED", "NOT_CONNECTED"}:
+            raise RuntimeError(str(result.get("reason") or result.get("status")))
+        errors = result.get("provider_errors") or result.get("errors") or []
         count = result.get("count")
         universe_count = result.get("universe_count")
         analyzed_count = result.get("analyzed_count")
@@ -131,7 +138,8 @@ class EngineSupervisor:
         self._stopping.clear()
         self._tasks = [
             asyncio.create_task(self._loop(engine_id, interval), name=f"engine-{engine_id}")
-            for engine_id, (_, interval, _) in self._runners.items()
+            for engine_id in self._scheduled
+            for _, interval, _ in (self._runners[engine_id],)
         ]
 
     async def stop(self) -> None:
@@ -146,6 +154,9 @@ class EngineSupervisor:
         return {
             "mode": "paper", "live_trading_enabled": False,
             "scheduler_running": bool(self._tasks) and not self._stopping.is_set(),
+            "registered_count": len(self._runners),
+            "scheduled_count": len(self._scheduled),
+            "manual_count": len(self._runners) - len(self._scheduled),
             "engines": [dict(state) for state in self._states.values()],
         }
 
