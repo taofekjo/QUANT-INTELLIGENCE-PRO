@@ -18,3 +18,19 @@ def test_bybit_liquidation_message_normalization():
     assert event["quantity"] == "0.5"
     assert event["price"] == "95000"
     assert event["event_time_ms"] == 123456
+
+
+def test_public_tool_catalog_contains_all_legacy_and_added_tools():
+    from app.pro_tools import PRO_TOOL_CATALOG
+    ids = {tool["tool_id"] for tool in PRO_TOOL_CATALOG}
+    assert len(ids) == 25
+    assert {
+        "vip-filter", "smart-chart", "smart-chart-alpha", "smart-chart-mtf",
+        "mean-reversion", "coin-directory", "alpha-momentum", "smart-money",
+        "spot-momentum", "volume-scanner", "market-report", "strategy-basket",
+        "trade-signals", "futures-radar",
+        "japanese-candles", "professional-filter", "orderbook-radar",
+        "instant-analyzer", "zone-strength", "lagging-explosive",
+        "trade-builder", "ascending-channel", "support-resistance",
+        "quick-momentum", "confirmed-breakout",
+    }.issubset(ids)
