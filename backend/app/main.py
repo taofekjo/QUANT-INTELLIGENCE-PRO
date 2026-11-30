@@ -113,6 +113,43 @@ async def start_public_liquidation_stream():
                 "mode": "paper", "live_trading_enabled": False}
 
     supervisor.register("derivatives_context", "Open Interest & Funding Context", 300, derivatives_context)
+
+    # Register every analysis tool as an on-demand runtime engine as well as
+    # keeping the three bounded background schedules above. Manual engines are
+    # visible and runnable from the control center but do not all hammer APIs
+    # simultaneously during application startup.
+    for tool in PRO_TOOL_CATALOG:
+        tool_id = tool["tool_id"]
+        if tool_id == "futures-radar":
+            continue  # already registered above as a scheduled runner
+        async def run_catalog_tool(tool_id=tool_id):
+            return await run_pro_tool(tool_id, "BTCUSDT", "Bybit")
+        supervisor.register(tool_id, tool["name"], 300, run_catalog_tool, scheduled=False)
+
+    async def run_derivatives_engine():
+        return await derivatives_snapshot("BTCUSDT")
+
+    async def run_liquidations_engine():
+        return collector.snapshot("BTCUSDT", 100)
+
+    supervisor.register("derivatives", "محرك المشتقات", 300, run_derivatives_engine, scheduled=False)
+    supervisor.register("liquidations", "رادار التصفية", 300, run_liquidations_engine, scheduled=False)
+    supervisor.register("market_bybit", "Bybit Spot Market Data", 300, bybit_tickers, scheduled=False)
+    supervisor.register("market_okx", "OKX Spot Market Data", 300, okx_tickers, scheduled=False)
+
+    async def run_candles_orderbook():
+        candles, book = await asyncio.gather(bybit_klines("BTCUSDT", "5", 80), bybit_orderbook("BTCUSDT"))
+        return {"symbol": "BTCUSDT", "candles_count": len(candles), "bid_levels": len(book.get("b", [])), "ask_levels": len(book.get("a", []))}
+
+    async def run_pre_breakout():
+        return await opportunities(max_symbols=30)
+
+    async def run_paper_risk():
+        return {"summary": paper_summary(), "mode": "paper", "live_trading_enabled": False}
+
+    supervisor.register("candles_orderbook", "Candles & Order Book", 300, run_candles_orderbook, scheduled=False)
+    supervisor.register("pre_breakout", "Pre-Breakout Analysis", 300, run_pre_breakout, scheduled=False)
+    supervisor.register("paper_risk", "Paper Risk Simulator", 300, run_paper_risk, scheduled=False)
     await supervisor.start()
 
 @app.on_event("shutdown")
