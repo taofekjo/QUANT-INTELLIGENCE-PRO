@@ -80,7 +80,11 @@ class EngineSupervisor:
         """Do not mark a scheduled engine ACTIVE when every provider failed."""
         if not isinstance(result, dict):
             raise RuntimeError("Runner returned no structured result")
-        errors = result.get("provider_errors") or []
+        if result.get("ready") is False:
+            raise RuntimeError(str(result.get("reason") or "Required market data is not ready"))
+        if str(result.get("status") or "").upper() in {"DATA_ERROR", "DISABLED", "NOT_CONNECTED"}:
+            raise RuntimeError(str(result.get("reason") or result.get("status")))
+        errors = result.get("provider_errors") or result.get("errors") or []
         count = result.get("count")
         universe_count = result.get("universe_count")
         analyzed_count = result.get("analyzed_count")
