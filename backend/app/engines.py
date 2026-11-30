@@ -117,6 +117,17 @@ async def engine_registry(force: bool = False):
         "strategy-basket": (spot and candles, "أسعار Spot + تحليل الشموع", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m")),
         "trade-signals": (spot and candles and depth, "أسعار + شموع + دفتر أوامر", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m", "bybit_book", "okx_book")),
         "futures-radar": (checks["linear"]["ok"] and checks["linear_5m"]["ok"] and checks["linear_book"]["ok"], "عقود Bybit Linear + شموع ودفتر العقود", ("linear", "linear_5m", "linear_book")),
+        "japanese-candles": (candles, "شموع 5m لنماذج الشموع اليابانية", ("bybit_5m", "okx_5m")),
+        "professional-filter": (spot and candles, "أسعار السوق + شموع 5m", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m")),
+        "orderbook-radar": (depth, "دفتر أوامر صالح", ("bybit_book", "okx_book")),
+        "instant-analyzer": (candles, "شموع 5m", ("bybit_5m", "okx_5m")),
+        "zone-strength": (candles, "شموع 5m لحساب الدعم والمقاومة", ("bybit_5m", "okx_5m")),
+        "lagging-explosive": (spot, "أسعار Spot والحجم", ("bybit_spot", "okx_spot")),
+        "trade-builder": (spot and candles and depth, "أسعار + شموع + دفتر أوامر", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m", "bybit_book", "okx_book")),
+        "ascending-channel": (candles, "شموع 5m لرصد القناة السعرية", ("bybit_5m", "okx_5m")),
+        "support-resistance": (candles, "شموع 5m لمستويات الدعم والمقاومة", ("bybit_5m", "okx_5m")),
+        "quick-momentum": (minute, "شموع الدقيقة", ("bybit_1m", "okx_1m")),
+        "confirmed-breakout": (candles, "شموع 5m والحجم النسبي", ("bybit_5m", "okx_5m")),
     }
     for tool_id, (ok, reason, keys) in tool_checks.items():
         info = catalog[tool_id]
