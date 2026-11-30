@@ -304,6 +304,81 @@ async def run_pro_tool(
         raise HTTPException(status_code=404, detail="Professional tool not found")
     symbol = _clean_symbol(symbol)
 
+    # Image-requested controls reuse verified exchange-backed calculations.
+    aliases = {
+        "professional-filter": "vip-filter",
+        "orderbook-radar": "smart-money",
+        "instant-analyzer": "smart-chart",
+        "zone-strength": "smart-chart",
+        "lagging-explosive": "volume-scanner",
+        "trade-builder": "trade-signals",
+        "support-resistance": "smart-chart",
+        "quick-momentum": "alpha-momentum",
+    }
+    if tool_id in aliases:
+        result = await run_pro_tool(aliases[tool_id], symbol, provider)
+        if isinstance(result, dict):
+            result["tool_id"] = tool_id
+            result["requested_tool"] = tool_id
+        return result
+
+    if tool_id in {"japanese-candles", "ascending-channel", "confirmed-breakout"}:
+        interval = "5"
+        snap = await _chart_snapshot(symbol, provider, interval, 120)
+        if not snap.get("ready"):
+            return {"tool_id": tool_id, "symbol": symbol, **snap}
+        candles = snap["candles"]
+        if tool_id == "japanese-candles":
+            last = candles[-1]
+            prev = candles[-2]
+            body = abs(last["close"] - last["open"])
+            span = max(last["high"] - last["low"], 1e-12)
+            lower_wick = min(last["open"], last["close"]) - last["low"]
+            upper_wick = last["high"] - max(last["open"], last["close"])
+            patterns = []
+            if prev["close"] < prev["open"] and last["close"] > last["open"] and last["open"] <= prev["close"] and last["close"] >= prev["open"]:
+                patterns.append({"name": "BULLISH_ENGULFING", "bias": "BULLISH"})
+            if prev["close"] > prev["open"] and last["close"] < last["open"] and last["open"] >= prev["close"] and last["close"] <= prev["open"]:
+                patterns.append({"name": "BEARISH_ENGULFING", "bias": "BEARISH"})
+            if lower_wick >= body * 2 and upper_wick <= max(body, span * 0.08):
+                patterns.append({"name": "HAMMER", "bias": "POTENTIAL_BULLISH"})
+            if upper_wick >= body * 2 and lower_wick <= max(body, span * 0.08):
+                patterns.append({"name": "SHOOTING_STAR", "bias": "POTENTIAL_BEARISH"})
+            if not patterns:
+                patterns.append({"name": "NO_CONFIRMED_BASIC_PATTERN", "bias": "NEUTRAL"})
+            return {"tool_id": tool_id, "symbol": symbol, "provider": provider, "timeframe": "5m",
+                    "patterns": patterns, "last_candle": last,
+                    "warning": "نماذج الشموع احتمالية وتحتاج سياق الاتجاه والحجم؛ ليست توصية مستقلة."}
+        if tool_id == "confirmed-breakout":
+            resistance = snap["levels"]["resistance"]
+            close = snap["last_price"]
+            rvol = snap["indicators"].get("relative_volume") or 0
+            confirmed = close > resistance and rvol >= 1.5
+            return {"tool_id": tool_id, "symbol": symbol, "provider": provider,
+                    "last_price": close, "resistance": resistance, "relative_volume": rvol,
+                    "status": "CONFIRMED_CLOSE_AND_VOLUME" if confirmed else "NOT_CONFIRMED",
+                    "conditions": {"close_above_resistance": close > resistance, "relative_volume_at_least_1_5": rvol >= 1.5},
+                    "warning": "تأكيد مبني على آخر شمعة متاحة والحجم النسبي؛ تحقّق من إغلاق الشمعة ومخاطر الاختراق الكاذب."}
+        # Regression slopes for recent highs/lows; report channel only when both bounds rise.
+        recent = candles[-30:]
+        def slope(values):
+            n = len(values)
+            xm = (n - 1) / 2
+            ym = sum(values) / n
+            den = sum((i - xm) ** 2 for i in range(n))
+            return sum((i - xm) * (v - ym) for i, v in enumerate(values)) / den if den else 0.0
+        high_slope = slope([x["high"] for x in recent])
+        low_slope = slope([x["low"] for x in recent])
+        avg_price = sum(x["close"] for x in recent) / len(recent)
+        rising = high_slope > 0 and low_slope > 0
+        parallel = abs(high_slope - low_slope) / max(abs(high_slope), abs(low_slope), 1e-12) <= 0.6
+        return {"tool_id": tool_id, "symbol": symbol, "provider": provider,
+                "status": "RISING_CHANNEL_CANDIDATE" if rising and parallel else "NO_CLEAR_RISING_CHANNEL",
+                "upper_slope_per_candle": high_slope, "lower_slope_per_candle": low_slope,
+                "slope_pct_of_price": round((high_slope + low_slope) / 2 / avg_price * 100, 5),
+                "candles_used": len(recent),
+                "warning": "تقريب خطي لآخر 30 شمعة، وليس كشفاً هندسياً كاملاً للقناة."}
+
     if tool_id == "futures-radar":
         return await futures_opportunities()
 
