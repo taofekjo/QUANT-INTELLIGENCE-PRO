@@ -8,6 +8,18 @@ const NAV=[['⌂','لوحة القيادة'],['⌖','صائد ما قبل الا
 const EXTRA:Tool[]=[
  {tool_id:'derivatives',name:'محرك المشتقات',source:'Bybit Linear / OKX SWAP',description:'الفائدة المفتوحة والتمويل وأسعار العقود',capability:'derivatives'},
  {tool_id:'liquidations',name:'رادار التصفية',source:'Bybit Public WebSocket',description:'أحداث التصفية العامة للعقود',capability:'websocket'}
+,
+ {tool_id:'japanese-candles',name:'راصد الشموع اليابانية',source:'Bybit / OKX OHLCV',description:'كشف نماذج الشموع اليابانية الصاعدة والهابطة',capability:'candles'},
+ {tool_id:'professional-filter',name:'فلتر السوق الاحترافي',source:'Bybit / OKX Spot',description:'فرز السوق حسب السيولة والزخم والتقييم الفني',capability:'spot'},
+ {tool_id:'orderbook-radar',name:'رادار العرض والطلب',source:'Bybit / OKX Order Book',description:'قياس اختلال دفتر الأوامر والسبريد والعمق',capability:'orderbook'},
+ {tool_id:'instant-analyzer',name:'المحلل اللحظي',source:'Bybit / OKX OHLCV',description:'تحليل فني فوري للرمز المحدد',capability:'candles'},
+ {tool_id:'zone-strength',name:'صلابة المنطقة السعرية',source:'Bybit / OKX OHLCV',description:'تحديد الدعم والمقاومة وقوة المنطقة',capability:'candles'},
+ {tool_id:'lagging-explosive',name:'العملات المتأخرة والانفجارية',source:'Bybit / OKX Spot',description:'ترتيب العملات حسب الحجم والسيولة والتغير غير المعتاد',capability:'spot'},
+ {tool_id:'trade-builder',name:'صانع الصفقات الورقية',source:'OHLCV + ATR',description:'بناء دخول ووقف وأهداف افتراضية للمحاكاة فقط',capability:'signals'},
+ {tool_id:'ascending-channel',name:'القناة المتصاعدة',source:'Bybit / OKX OHLCV',description:'قياس ميل القمم والقيعان وتوازي حدود القناة',capability:'candles'},
+ {tool_id:'support-resistance',name:'الدعم والمقاومة',source:'Bybit / OKX OHLCV',description:'استخراج مستويات الدعم والمقاومة القريبة',capability:'candles'},
+ {tool_id:'quick-momentum',name:'الحركة السريعة',source:'1m OHLCV Bybit / OKX',description:'قياس تغير آخر الشموع والحجم النسبي',capability:'candles'},
+ {tool_id:'confirmed-breakout',name:'الكسور المؤكدة',source:'OHLCV + volume',description:'تأكيد إغلاق فوق المقاومة مع حجم نسبي',capability:'candles'}
 ];
 const fmt=(v:any)=>Number.isFinite(Number(v))?Number(v).toLocaleString('en-US',{maximumFractionDigits:8}):'—';
 async function request(path:string,init?:RequestInit){const r=await fetch(API+path,init);const d=await r.json().catch(()=>({detail:'استجابة غير صالحة من الخادم'}));if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));return d}
@@ -30,7 +42,7 @@ function App(){
  const refresh=useCallback(async()=>{setBusy(true);try{const [o,e,t]=await Promise.all([request('/api/opportunities'),request('/api/engines'),request('/api/pro-tools')]);setItems(o.opportunities||[]);setEngines(Array.isArray(e)?e:e.engines||[]);setTools(t.tools||[]);try{const rt=await request('/api/engines/runtime');setRuntimeEngines(rt.engines||[]);setSchedulerRunning(!!rt.scheduler_running)}catch{setRuntimeEngines([]);setSchedulerRunning(false)}setError((o.provider_errors||[]).map((x:any)=>x.provider+': '+x.error).join(' · '));setLast(new Date().toLocaleTimeString('ar'));await loadPositions()}catch(e){setError(String(e))}finally{setBusy(false)}},[loadPositions]);
  useEffect(()=>{refresh()},[refresh]);
  useEffect(()=>{if(!auto)return;const id=window.setInterval(refresh,180000);return()=>window.clearInterval(id)},[auto,refresh]);
- const allTools=[...tools,...EXTRA],activeEngines=engines.filter(x=>x.status==='ACTIVE').length,open=positions.filter(x=>x.status==='OPEN');
+ const allTools=Array.from(new Map([...EXTRA,...tools].map(t=>[t.tool_id,t])).values()),activeEngines=engines.filter(x=>x.status==='ACTIVE').length,open=positions.filter(x=>x.status==='OPEN');
  const shown=useMemo(()=>items.filter(x=>filter==='ALL'||x.classification===filter),[items,filter]);
  async function runTool(t:Tool,targetSymbol=symbol){setSymbol(targetSymbol);setSelectedTool(t);setToolData(null);setToolBusy(true);setPage(t.tool_id==='smart-chart'?'الشارت الذكي':t.tool_id==='smart-money'||t.tool_id==='derivatives'||t.tool_id==='liquidations'?'السيولة والمشتقات':'أدوات التحليل');try{let path=t.tool_id==='derivatives'?'/api/derivatives/'+encodeURIComponent(targetSymbol):t.tool_id==='liquidations'?'/api/liquidations?symbol='+encodeURIComponent(targetSymbol):'/api/pro-tools/'+encodeURIComponent(t.tool_id)+'?symbol='+encodeURIComponent(targetSymbol)+'&provider='+provider;setToolData(await request(path))}catch(e){setToolData({error:String(e)});notify(String(e))}finally{setToolBusy(false)}}
  async function openPaper(){const clean=symbol.trim().toUpperCase(),row=items.find(x=>x.symbol.replace('-','')===clean.replace('-',''));if(!row||!(Number(qty)>0)){notify('اختر رمزاً مرصوداً وكمية موجبة.');return}try{await request('/api/paper/positions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:clean,side,quantity:Number(qty),entry_price:row.last_price})});await loadPositions();notify('تم فتح مركز تجريبي فقط؛ لم يُرسل أمر إلى منصة.')}catch(e){notify(String(e))}}
