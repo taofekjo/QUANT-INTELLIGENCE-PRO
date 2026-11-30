@@ -158,8 +158,9 @@ async def telegram_test():
         raise HTTPException(status_code=400, detail=str(exc))
 
 @app.get("/api/engines")
-async def engines():
-    return await engine_registry()
+async def engines(force: bool = Query(default=False)):
+    """Return live source probes; force=true bypasses the short readiness cache."""
+    return await engine_registry(force=force)
 
 @app.get("/api/pro-tools")
 async def pro_tools_catalog():
