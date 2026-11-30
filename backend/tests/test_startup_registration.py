@@ -1,4 +1,4 @@
-import pytest
+import unittest
 
 from app import main
 
@@ -20,25 +20,34 @@ class RegistrationProbe:
     async def start(self):
         return None
 
-    async def stop(self):
-        return None
+
+class ApplicationStartupRegistrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_application_startup_registers_every_engine_id_once(self):
+        probe = RegistrationProbe()
+
+        async def no_op():
+            return None
+
+        original_supervisor = main.supervisor
+        original_collector_start = main.collector.start
+        try:
+            main.supervisor = probe
+            main.collector.start = no_op
+            await main.start_public_liquidation_stream()
+        finally:
+            main.supervisor = original_supervisor
+            main.collector.start = original_collector_start
+
+        self.assertEqual(len(probe.engines), len(set(probe.engines)))
+        self.assertTrue(
+            {"pre_breakout", "futures-radar", "derivatives", "liquidations"}
+            <= set(probe.engines)
+        )
+        self.assertTrue(probe.engines["derivatives"]["scheduled"])
+        self.assertFalse(probe.engines["liquidations"]["scheduled"])
+        self.assertTrue(probe.engines["pre_breakout"]["scheduled"])
+        self.assertTrue(probe.engines["futures-radar"]["scheduled"])
 
 
-@pytest.mark.asyncio
-async def test_application_startup_registers_every_engine_id_once(monkeypatch):
-    probe = RegistrationProbe()
-
-    async def no_op():
-        return None
-
-    monkeypatch.setattr(main, "supervisor", probe)
-    monkeypatch.setattr(main.collector, "start", no_op)
-
-    await main.start_public_liquidation_stream()
-
-    assert len(probe.engines) == len(set(probe.engines))
-    assert {"pre_breakout", "futures-radar", "derivatives", "liquidations"} <= set(probe.engines)
-    assert probe.engines["derivatives"]["scheduled"] is True
-    assert probe.engines["liquidations"]["scheduled"] is False
-    assert probe.engines["pre_breakout"]["scheduled"] is True
-    assert probe.engines["futures-radar"]["scheduled"] is True
+if __name__ == "__main__":
+    unittest.main()
