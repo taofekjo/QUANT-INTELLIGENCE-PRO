@@ -83,8 +83,8 @@ async def health():
 @app.on_event("startup")
 async def start_public_liquidation_stream():
     await collector.start()
-    supervisor.register("spot_universe_scan", "Spot Opportunity Scanner (bounded scheduled batch)", 180, lambda: opportunities(max_symbols=30))
-    supervisor.register("futures_radar", "USDT Linear Futures Radar", 240, futures_opportunities)
+    supervisor.register("pre_breakout", "Spot Opportunity Scanner (bounded scheduled batch)", 180, lambda: opportunities(max_symbols=30))
+    supervisor.register("futures-radar", "USDT Linear Futures Radar", 240, futures_opportunities)
 
     async def derivatives_context():
         rows = await bybit_linear_tickers()
@@ -112,7 +112,7 @@ async def start_public_liquidation_stream():
                 "successful_symbols": successful, "results": results,
                 "mode": "paper", "live_trading_enabled": False}
 
-    supervisor.register("derivatives_context", "Open Interest & Funding Context", 300, derivatives_context)
+    supervisor.register("derivatives", "Open Interest & Funding Context", 300, derivatives_context)
 
     # Register every analysis tool as an on-demand runtime engine as well as
     # keeping the three bounded background schedules above. Manual engines are
@@ -122,33 +122,39 @@ async def start_public_liquidation_stream():
         tool_id = tool["tool_id"]
         if tool_id == "futures-radar":
             continue  # already registered above as a scheduled runner
+        if tool_id == "pre_breakout":
+            continue  # already registered above as a scheduled runner
         async def run_catalog_tool(tool_id=tool_id):
             return await run_pro_tool(tool_id, "BTCUSDT", "Bybit")
         supervisor.register(tool_id, tool["name"], 300, run_catalog_tool, scheduled=False)
 
-    async def run_derivatives_engine():
-        return await derivatives_snapshot("BTCUSDT")
-
     async def run_liquidations_engine():
-        return collector.snapshot("BTCUSDT", 100)
+        result = collector.snapshot("BTCUSDT", 100)
+        if result.get("status") != "ACTIVE":
+            raise RuntimeError(result.get("last_error") or "Liquidation WebSocket is not connected and subscribed")
+        return {"count": result.get("event_count_buffered", 0), "last_message_at": result.get("last_message_at"),
+                "symbols": result.get("symbols", []), "status": result.get("status")}
 
-    supervisor.register("derivatives", "محرك المشتقات", 300, run_derivatives_engine, scheduled=False)
+    async def run_market_bybit():
+        rows = await bybit_tickers()
+        return {"count": len(rows), "provider": "Bybit Spot"}
+
+    async def run_market_okx():
+        rows = await okx_tickers()
+        return {"count": len(rows), "provider": "OKX Spot"}
+
     supervisor.register("liquidations", "رادار التصفية", 300, run_liquidations_engine, scheduled=False)
-    supervisor.register("market_bybit", "Bybit Spot Market Data", 300, bybit_tickers, scheduled=False)
-    supervisor.register("market_okx", "OKX Spot Market Data", 300, okx_tickers, scheduled=False)
+    supervisor.register("market_bybit", "Bybit Spot Market Data", 300, run_market_bybit, scheduled=False)
+    supervisor.register("market_okx", "OKX Spot Market Data", 300, run_market_okx, scheduled=False)
 
     async def run_candles_orderbook():
         candles, book = await asyncio.gather(bybit_klines("BTCUSDT", "5", 80), bybit_orderbook("BTCUSDT"))
         return {"symbol": "BTCUSDT", "candles_count": len(candles), "bid_levels": len(book.get("b", [])), "ask_levels": len(book.get("a", []))}
 
-    async def run_pre_breakout():
-        return await opportunities(max_symbols=30)
-
     async def run_paper_risk():
         return {"summary": paper_summary(), "mode": "paper", "live_trading_enabled": False}
 
     supervisor.register("candles_orderbook", "Candles & Order Book", 300, run_candles_orderbook, scheduled=False)
-    supervisor.register("pre_breakout", "Pre-Breakout Analysis", 300, run_pre_breakout, scheduled=False)
     supervisor.register("paper_risk", "Paper Risk Simulator", 300, run_paper_risk, scheduled=False)
     await supervisor.start()
 
