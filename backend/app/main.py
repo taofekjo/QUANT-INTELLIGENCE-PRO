@@ -290,21 +290,28 @@ async def opportunities(max_symbols: int | None = Query(default=None, ge=1, le=2
         if key not in best or item.score > best[key].score:
             best[key] = item
     candidates = sorted(best.values(), key=lambda x: x.score, reverse=True)
-    # Scheduled runs pass a bounded cap so startup work completes and publishes results;
-    # interactive requests without the internal cap retain the full available universe.
+    # Keep the full discovered USDT universe visible immediately. Deep candle/book
+    # enrichment is deliberately bounded so a large market scan cannot time out and
+    # leave the dashboard empty. Scheduled jobs may request a smaller explicit cap.
     if max_symbols is not None:
         candidates = candidates[:max_symbols]
-    # Full requests enrich the available USDT spot universe in bounded batches.
+    enrichment_limit = max_symbols if max_symbols is not None else 120
+    deep_candidates = candidates[:enrichment_limit]
+    preliminary = candidates[enrichment_limit:]
     semaphore = asyncio.Semaphore(8)
     async def guarded(item):
         async with semaphore:
             return await _enrich(item, item.provider)
     enriched = []
     batch_size = 40
-    for offset in range(0, len(candidates), batch_size):
-        batch = candidates[offset:offset + batch_size]
+    for offset in range(0, len(deep_candidates), batch_size):
+        batch = deep_candidates[offset:offset + batch_size]
         enriched.extend(await asyncio.gather(*(guarded(x) for x in batch)))
-    ordered = sorted(enriched, key=lambda x: x.score, reverse=True)
+    for item in preliminary:
+        item.phase = "PRELIMINARY_ONLY"
+        item.risk_note = "فرز أولي من أسعار وحجم السوق؛ لم يُستكمل تحليل الشموع ودفتر الأوامر بعد."
+        item.metrics = {"deep_analysis": False}
+    ordered = sorted([*enriched, *preliminary], key=lambda x: x.score, reverse=True)
     telegram = await notify_qualified(ordered)
     return {
         "mode": "paper", "live_trading_enabled": False,
