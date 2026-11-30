@@ -31,11 +31,11 @@ class EngineSupervisor:
             self._scheduled.add(engine_id)
         self._locks[engine_id] = asyncio.Lock()
         self._states[engine_id] = {
-            "engine_id": engine_id, "name": name, "status": "BUILDING",
+            "engine_id": engine_id, "name": name, "status": "IDLE",
             "last_started_at": None, "last_finished_at": None,
             "last_success_at": None, "last_duration_ms": None,
             "run_count": 0, "success_count": 0, "failure_count": 0,
-            "last_result": None, "last_error": "لم ينفذ بعد",
+            "last_result": None, "last_error": "بانتظار أول تشغيل يدوي؛ لم يتم الادعاء بأن المحرك نشط قبل اختباره.",
             "interval_seconds": max(30, int(interval_seconds)),
         }
 
