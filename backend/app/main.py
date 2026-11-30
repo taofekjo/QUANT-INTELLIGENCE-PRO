@@ -124,6 +124,8 @@ async def start_public_liquidation_stream():
             continue  # already registered above as a scheduled runner
         if tool_id == "pre_breakout":
             continue  # already registered above as a scheduled runner
+        if tool_id in {"derivatives", "liquidations"}:
+            continue  # dedicated runners with provider-specific readiness checks are registered below
         async def run_catalog_tool(tool_id=tool_id):
             return await run_pro_tool(tool_id, "BTCUSDT", "Bybit")
         supervisor.register(tool_id, tool["name"], 300, run_catalog_tool, scheduled=False)
