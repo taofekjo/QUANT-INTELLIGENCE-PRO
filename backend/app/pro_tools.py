@@ -21,6 +21,17 @@ PRO_TOOL_CATALOG = [
     {"tool_id": "strategy-basket", "name": "مقارنة العملات وبناء السلة الاستراتيجية", "source": "Bybit / OKX Spot", "description": "سلة مرشحين مرتبة مع أوزان أولية وحدود مخاطر", "capability": "spot"},
     {"tool_id": "trade-signals", "name": "إشارات التداول", "source": "OHLCV + Order Book", "description": "إشارات ورقية مشروطة مع وقف وأهداف مبنية على ATR", "capability": "signals"},
     {"tool_id": "futures-radar", "name": "رادار العقود الآجلة", "source": "Bybit Linear", "description": "فرز عقود USDT الدائمة مع تحليل شموع ودفتر أوامر العقود", "capability": "derivatives"},
+    {"tool_id": "japanese-candles", "name": "راصد الشموع اليابانية", "source": "Bybit / OKX OHLCV", "description": "كشف نماذج الشموع اليابانية الصاعدة والهابطة من بيانات الشموع الفعلية", "capability": "candles"},
+    {"tool_id": "professional-filter", "name": "فلتر السوق الاحترافي", "source": "Bybit / OKX Spot", "description": "فرز السوق حسب السيولة والزخم والتقييم الفني", "capability": "spot"},
+    {"tool_id": "orderbook-radar", "name": "رادار العرض والطلب", "source": "Bybit / OKX Order Book", "description": "قياس اختلال دفتر الأوامر والسبريد والعمق المرئي", "capability": "orderbook"},
+    {"tool_id": "instant-analyzer", "name": "المحلل اللحظي", "source": "Bybit / OKX OHLCV", "description": "تحليل فني فوري للرمز المحدد", "capability": "candles"},
+    {"tool_id": "zone-strength", "name": "صلابة المنطقة السعرية", "source": "Bybit / OKX OHLCV", "description": "تحديد الدعم والمقاومة وعدد مرات الاختبار وقرب السعر", "capability": "candles"},
+    {"tool_id": "lagging-explosive", "name": "العملات المتأخرة والانفجارية", "source": "Bybit / OKX Spot", "description": "ترتيب العملات ذات الحجم والسيولة والتغير غير المعتاد؛ لا يتنبأ يقيناً بالانفجار", "capability": "spot"},
+    {"tool_id": "trade-builder", "name": "صانع الصفقات", "source": "OHLCV + ATR", "description": "بناء خطة دخول ووقف وأهداف افتراضية للمحاكاة فقط", "capability": "signals"},
+    {"tool_id": "ascending-channel", "name": "القناة المتصاعدة", "source": "Bybit / OKX OHLCV", "description": "قياس ميل القمم والقيعان وتوازي حدود القناة", "capability": "candles"},
+    {"tool_id": "support-resistance", "name": "الدعم والمقاومة", "source": "Bybit / OKX OHLCV", "description": "استخراج مستويات الدعم والمقاومة القريبة", "capability": "candles"},
+    {"tool_id": "quick-momentum", "name": "الحركة السريعة", "source": "1m OHLCV Bybit / OKX", "description": "قياس تغير آخر الشموع والحجم النسبي", "capability": "candles"},
+    {"tool_id": "confirmed-breakout", "name": "الكسور المؤكدة", "source": "OHLCV + volume", "description": "تأكيد إغلاق فوق المقاومة مع حجم نسبي؛ لا يعتمد على اختراق لحظي فقط", "capability": "candles"},
 ]
 
 def _ema(values: list[float], period: int) -> float | None:
