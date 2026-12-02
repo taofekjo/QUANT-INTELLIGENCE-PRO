@@ -24,8 +24,11 @@ class EngineSupervisor:
         self._stopping = asyncio.Event()
 
     def register(self, engine_id: str, name: str, interval_seconds: int, runner: Runner, *, scheduled: bool = True) -> None:
+        # Startup hooks can be re-entered during reloads or overlapping deploys.
+        # Keep the first runner for an ID; duplicate registration must not take
+        # the entire FastAPI service offline.
         if engine_id in self._runners:
-            raise ValueError(f"Duplicate engine registration: {engine_id}")
+            return
         self._runners[engine_id] = (name, max(30, int(interval_seconds)), runner)
         if scheduled:
             self._scheduled.add(engine_id)
