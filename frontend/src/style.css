@@ -26,3 +26,15 @@
 .tgActions button:disabled{opacity:.45}
 .tgHint{font-size:10px;line-height:1.7;color:#a7b4a8;margin-top:12px;max-width:900px}
 @media(max-width:760px){.tgField input{max-width:none}.tgActions{display:grid;grid-template-columns:1fr}.tgActions button{width:100%}}
+
+.engine156Panel{border-color:#96742e;box-shadow:inset 0 0 24px #d8b6530b}
+.engine156Results{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:7px;margin-top:12px;max-height:720px;overflow:auto;padding-inline-end:3px}
+.engine156Results .engineControlCard{margin:0;padding:10px;border:1px solid #2b3b2e;border-radius:8px;background:#0a100d}
+.engine156Results .engineControlHead{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.engine156Results .engineControlHead b{font-size:10px;color:#f1d77e}
+.engine156Results .engineControlHead small{display:block;font:9px Inter;color:#91a096;margin-top:4px;overflow-wrap:anywhere}
+.engine156Results .engineExecution{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;font-size:9px;color:#b8c7b9}
+.engine156Results .engineControlCard>small{display:block;color:#e2b66d;margin-top:6px;font-size:9px}
+@media(max-width:760px){.engine156Results{grid-template-columns:1fr;max-height:600px}}
+
+.wajehTools{margin:12px 0 18px;padding:12px;border:1px solid #6d5422;border-radius:10px;background:#0b120d}.wajehTools h3{color:#f0d37b;margin:0 0 5px;font-size:14px}.wajehTools .toolGrid{margin-top:8px}.wajehTools .toolCard em{line-height:1.5;white-space:normal}.wajehTools .toolCard:disabled{opacity:.45;cursor:not-allowed}

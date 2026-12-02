@@ -10,6 +10,7 @@ from .providers import (
 from .binance_provider import (spot_tickers as binance_spot_tickers, spot_klines as binance_spot_klines, spot_orderbook as binance_spot_orderbook, futures_tickers as binance_futures_tickers, futures_klines as binance_futures_klines, futures_orderbook as binance_futures_orderbook, futures_open_interest as binance_futures_open_interest, futures_funding_rate as binance_futures_funding_rate)
 from .pro_tools import PRO_TOOL_CATALOG
 from .liquidations import collector
+from .external_sources import twelve_data_probe, mt5_bridge_probe
 
 _CACHE = {"at": 0.0, "states": None}
 _CACHE_SECONDS = 45.0
@@ -78,6 +79,7 @@ async def engine_registry(force: bool = False):
     names = list(calls)
     results = await asyncio.gather(*(_probe(calls[name]) for name in names))
     checks = dict(zip(names, results))
+    twelve_data_result, mt5_bridge_result = await asyncio.gather(twelve_data_probe(), mt5_bridge_probe())
 
     def any_ok(*keys):
         return any(checks[key]["ok"] for key in keys)
@@ -110,50 +112,60 @@ async def engine_registry(force: bool = False):
         state("market_bybit", "Bybit Spot Market Data", checks["bybit_spot"]["ok"], "فحص أسعار Bybit Spot", "Bybit", error_keys=("bybit_spot",)),
         state("market_binance", "Binance Spot Market Data", checks["binance_spot"]["ok"], "فحص أسعار Binance Spot", "Binance", error_keys=("binance_spot",)),
         state("market_okx", "OKX Spot Market Data", checks["okx_spot"]["ok"], "فحص أسعار OKX Spot", "OKX", error_keys=("okx_spot",)),
-        state("candles_orderbook", "Candles & Order Book", candles and depth, "شموع 5m ودفتر أوامر متاحان", "Binance / Bybit / OKX", error_keys=("bybit_5m", "okx_5m", "bybit_book", "okx_book")),
+        state("candles_orderbook", "Candles & Order Book", candles and depth, "شموع 5m ودفتر أوامر متاحان", "Binance / Bybit / OKX", error_keys=("bybit_5m", "binance_5m", "bybit_book", "binance_book")),
         # Restore the original legacy engine ID so existing clients and dashboards
         # continue to see the pre-breakout engine as a first-class engine.
         state("pre_breakout", "Pre-Breakout Analysis", spot and candles and depth,
               "تحليل ما قبل الاختراق يحتاج أسعار Spot وشموعاً ودفتر أوامر",
-              "Bybit / OKX", error_keys=("bybit_spot", "okx_spot", "bybit_5m", "okx_5m", "bybit_book", "okx_book")),
+              "Bybit / OKX", error_keys=("bybit_spot", "binance_spot", "bybit_5m", "binance_5m", "bybit_book", "binance_book")),
     ]
     catalog = {item["tool_id"]: item for item in PRO_TOOL_CATALOG}
     tool_checks = {
-        "vip-filter": (spot and candles, "أسعار السوق + شموع 5m", ("bybit_spot", "binance_spot", "okx_spot", "bybit_5m", "binance_5m", "okx_5m")),
-        "smart-chart": (candles, "شموع 5m", ("bybit_5m", "binance_5m", "okx_5m")),
-        "smart-chart-alpha": (candles, "شموع وحجم 5m", ("bybit_5m", "binance_5m", "okx_5m")),
-        "smart-chart-mtf": (mtf, "أطر 5m و15m و1h و4h لدى مزود واحد", ("bybit_5m", "bybit_15m", "bybit_1h", "bybit_4h", "okx_5m", "okx_15m", "okx_1h", "okx_4h")),
-        "mean-reversion": (candles, "شموع كافية لحساب المتوسط", ("bybit_5m", "okx_5m")),
-        "coin-directory": (spot, "أسعار Spot", ("bybit_spot", "binance_spot", "okx_spot")),
-        "alpha-momentum": (minute, "شموع الدقيقة", ("bybit_1m", "binance_1m", "okx_1m")),
-        "smart-money": (depth, "دفتر أوامر", ("bybit_book", "binance_book", "okx_book")),
-        "spot-momentum": (minute and candles, "شموع 1m و5m", ("bybit_1m", "binance_1m", "okx_1m", "bybit_5m", "binance_5m", "okx_5m")),
-        "volume-scanner": (spot, "قيمة التداول والحجم", ("bybit_spot", "binance_spot", "okx_spot")),
-        "market-report": (spot, "أسعار Spot", ("bybit_spot", "okx_spot")),
-        "strategy-basket": (spot and candles, "أسعار Spot + تحليل الشموع", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m")),
-        "trade-signals": (spot and candles and depth, "أسعار + شموع + دفتر أوامر", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m", "bybit_book", "okx_book")),
+        "vip-filter": (spot and candles, "أسعار السوق + شموع 5m", ("bybit_spot", "binance_spot", "bybit_5m", "binance_5m")),
+        "smart-chart": (candles, "شموع 5m", ("bybit_5m", "binance_5m")),
+        "smart-chart-alpha": (candles, "شموع وحجم 5m", ("bybit_5m", "binance_5m")),
+        "smart-chart-mtf": (mtf, "أطر 5m و15m و1h و4h لدى مزود واحد", ("bybit_5m", "bybit_15m", "bybit_1h", "bybit_4h", "binance_5m", "binance_15m", "binance_1h", "binance_4h")),
+        "mean-reversion": (candles, "شموع كافية لحساب المتوسط", ("bybit_5m", "binance_5m")),
+        "coin-directory": (spot, "أسعار Spot", ("bybit_spot", "binance_spot")),
+        "alpha-momentum": (minute, "شموع الدقيقة", ("bybit_1m", "binance_1m")),
+        "smart-money": (depth, "دفتر أوامر", ("bybit_book", "binance_book", "binance_book")),
+        "spot-momentum": (minute and candles, "شموع 1m و5m", ("bybit_1m", "binance_1m", "bybit_5m", "binance_5m")),
+        "volume-scanner": (spot, "قيمة التداول والحجم", ("bybit_spot", "binance_spot")),
+        "market-report": (spot, "أسعار Spot", ("bybit_spot", "binance_spot")),
+        "strategy-basket": (spot and candles, "أسعار Spot + تحليل الشموع", ("bybit_spot", "binance_spot", "bybit_5m", "binance_5m")),
+        "trade-signals": (spot and candles and depth, "أسعار + شموع + دفتر أوامر", ("bybit_spot", "binance_spot", "bybit_5m", "binance_5m", "bybit_book", "binance_book")),
         "futures-radar": ((checks["linear"]["ok"] and checks["linear_5m"]["ok"] and checks["linear_book"]["ok"]) or (checks["binance_linear"]["ok"] and checks["binance_linear_5m"]["ok"] and checks["binance_linear_book"]["ok"]), "عقود Binance USD-M أو Bybit Linear + شموع ودفتر العقود", ("linear", "linear_5m", "linear_book", "binance_linear", "binance_linear_5m", "binance_linear_book")),
-        "japanese-candles": (candles, "شموع 5m لنماذج الشموع اليابانية", ("bybit_5m", "okx_5m")),
-        "professional-filter": (spot and candles, "أسعار السوق + شموع 5m", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m")),
-        "orderbook-radar": (depth, "دفتر أوامر صالح", ("bybit_book", "binance_book", "okx_book")),
-        "instant-analyzer": (candles, "شموع 5m", ("bybit_5m", "okx_5m")),
-        "zone-strength": (candles, "شموع 5m لحساب الدعم والمقاومة", ("bybit_5m", "okx_5m")),
-        "lagging-explosive": (spot, "أسعار Spot والحجم", ("bybit_spot", "okx_spot")),
-        "trade-builder": (spot and candles and depth, "أسعار + شموع + دفتر أوامر", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m", "bybit_book", "okx_book")),
-        "ascending-channel": (candles, "شموع 5m لرصد القناة السعرية", ("bybit_5m", "okx_5m")),
-        "support-resistance": (candles, "شموع 5m لمستويات الدعم والمقاومة", ("bybit_5m", "okx_5m")),
-        "quick-momentum": (minute, "شموع الدقيقة", ("bybit_1m", "binance_1m", "okx_1m")),
-        "confirmed-breakout": (candles, "شموع 5m والحجم النسبي", ("bybit_5m", "okx_5m")),
+        "japanese-candles": (candles, "شموع 5m لنماذج الشموع اليابانية", ("bybit_5m", "binance_5m")),
+        "professional-filter": (spot and candles, "أسعار السوق + شموع 5m", ("bybit_spot", "binance_spot", "bybit_5m", "binance_5m")),
+        "orderbook-radar": (depth, "دفتر أوامر صالح", ("bybit_book", "binance_book", "binance_book")),
+        "instant-analyzer": (candles, "شموع 5m", ("bybit_5m", "binance_5m")),
+        "zone-strength": (candles, "شموع 5m لحساب الدعم والمقاومة", ("bybit_5m", "binance_5m")),
+        "lagging-explosive": (spot, "أسعار Spot والحجم", ("bybit_spot", "binance_spot")),
+        "trade-builder": (spot and candles and depth, "أسعار + شموع + دفتر أوامر", ("bybit_spot", "binance_spot", "bybit_5m", "binance_5m", "bybit_book", "binance_book")),
+        "ascending-channel": (candles, "شموع 5m لرصد القناة السعرية", ("bybit_5m", "binance_5m")),
+        "support-resistance": (candles, "شموع 5m لمستويات الدعم والمقاومة", ("bybit_5m", "binance_5m")),
+        "quick-momentum": (minute, "شموع الدقيقة", ("bybit_1m", "binance_1m")),
+        "confirmed-breakout": (candles, "شموع 5m والحجم النسبي", ("bybit_5m", "binance_5m")),
     }
     for tool_id, (ok, reason, keys) in tool_checks.items():
         info = catalog[tool_id]
         states.append(state(tool_id, info["name"], ok, reason, info.get("source"), error_keys=keys))
 
+    states.extend([
+        {"engine_id":"source_twelve_data","name":"Twelve Data — Equities / FX / Macro",
+         "status":"ACTIVE" if twelve_data_result.get("ok") else "DEGRADED",
+         "reason":"سعر AAPL الحي تم التحقق منه" if twelve_data_result.get("ok") else twelve_data_result.get("reason"),
+         "provider":"Twelve Data"},
+        {"engine_id":"source_mt5_bridge","name":"MetaTrader 5 External Bridge",
+         "status":"ACTIVE" if mt5_bridge_result.get("ok") else "DISABLED",
+         "reason":"جسر MT5 أكد اتصال المحطة" if mt5_bridge_result.get("ok") else mt5_bridge_result.get("reason"),
+         "provider":"MT5 Bridge"},
+    ])
     stream = collector.snapshot()
     states.extend([
         state("derivatives", "Derivatives Intelligence", derivatives,
               "أسعار العقود + الفائدة المفتوحة + التمويل", derivatives_provider,
-              error_keys=("linear", "open_interest", "funding", "binance_linear", "binance_open_interest", "binance_funding", "okx_swaps", "okx_open_interest", "okx_funding")),
+              error_keys=("linear", "open_interest", "funding", "binance_linear", "binance_open_interest", "binance_funding")),
         {"engine_id": "liquidations", "name": "Liquidation Stream",
          "status": stream["status"],
          "reason": "اتصال WebSocket والاشتراك مؤكدان" if stream["status"] == "ACTIVE"
