@@ -159,6 +159,15 @@ async def start_public_liquidation_stream():
                         raise RuntimeError("Engine returned no structured result")
                     if result.get("ready") is False:
                         raise RuntimeError(str(result.get("reason") or "Insufficient market data"))
+                    reported_errors = result.get("provider_errors") or []
+                    relevant_errors = [
+                        item for item in reported_errors
+                        if isinstance(item, dict)
+                        and provider.lower() in str(item.get("provider") or item.get("source") or "").lower()
+                    ]
+                    if relevant_errors:
+                        details = "; ".join(str(item.get("error") or item) for item in relevant_errors[:3])
+                        raise RuntimeError(f"{provider} market data reported errors: {details}")
                     return {"status": "OK", "result": result}
                 except Exception as exc:
                     return {"status": "ERROR", "error": f"{type(exc).__name__}: {exc}"}
