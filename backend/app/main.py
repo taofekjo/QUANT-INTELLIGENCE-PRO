@@ -17,6 +17,7 @@ from .providers import (
     okx_funding_rate, okx_open_interest,
 )
 from .scanner import scan_bybit, scan_okx, enrich_opportunity
+from .binance_provider import (spot_tickers as binance_spot_tickers, spot_klines as binance_spot_klines, spot_orderbook as binance_spot_orderbook, futures_tickers as binance_futures_tickers, futures_klines as binance_futures_klines, futures_orderbook as binance_futures_orderbook, futures_open_interest as binance_futures_open_interest, futures_funding_rate as binance_futures_funding_rate)
 from .engines import engine_registry
 from .engine_runtime import supervisor
 from .pro_tools import (
@@ -225,6 +226,9 @@ async def _enrich(item, provider):
                 bybit_orderbook(item.symbol.replace("-", "")),
             )
             return enrich_opportunity(item, candles, book, "bybit")
+        if provider == "Binance":
+            candles, book = await asyncio.gather(binance_spot_klines(item.symbol, "5m", 100), binance_spot_orderbook(item.symbol))
+            return enrich_opportunity(item, candles, book, "binance")
         inst_id = _okx_inst_id(item.symbol)
         candles, book = await asyncio.gather(okx_candles(inst_id), okx_orderbook(inst_id))
         return enrich_opportunity(item, candles, book, "okx")
@@ -281,6 +285,14 @@ async def opportunities(max_symbols: int | None = Query(default=None, ge=1, le=2
     except Exception as exc:
         errors.append({"provider": "Bybit", "error": f"{type(exc).__name__}: {exc}"})
     try:
+        binance_rows = await binance_spot_tickers()
+        binance_results = scan_bybit(binance_rows)
+        for item in binance_results:
+            item.provider = "Binance"
+        results.extend(binance_results)
+    except Exception as exc:
+        errors.append({"provider": "Binance", "error": f"{type(exc).__name__}: {exc}"})
+    try:
         results.extend(scan_okx(await okx_tickers()))
     except Exception as exc:
         errors.append({"provider": "OKX", "error": f"{type(exc).__name__}: {exc}"})
@@ -323,21 +335,22 @@ async def opportunities(max_symbols: int | None = Query(default=None, ge=1, le=2
 
 async def _market_rows():
     rows, errors = [], []
-    bybit, okx = await asyncio.gather(bybit_tickers(), okx_tickers(), return_exceptions=True)
-    if isinstance(bybit, Exception):
-        errors.append({"provider": "Bybit", "error": str(bybit)})
-    else:
-        rows.extend((x, "Bybit") for x in bybit)
-    if isinstance(okx, Exception):
-        errors.append({"provider": "OKX", "error": str(okx)})
-    else:
-        rows.extend((x, "OKX") for x in okx)
+    bybit, binance, okx = await asyncio.gather(bybit_tickers(), binance_spot_tickers(), okx_tickers(), return_exceptions=True)
+    for source, result in (("Bybit", bybit), ("Binance", binance), ("OKX", okx)):
+        if isinstance(result, Exception):
+            errors.append({"provider": source, "error": str(result)})
+        else:
+            rows.extend((x, source) for x in result)
     return rows, errors
 
 async def _chart_snapshot(symbol: str, provider: str, interval: str = "5", limit: int = 120):
     if provider == "Bybit":
         rows = await bybit_klines(symbol.replace("-", ""), interval=interval, limit=limit)
         snapshot = technical_snapshot(rows, "bybit")
+    elif provider == "Binance":
+        bars = {"1": "1m", "5": "5m", "15": "15m", "30": "30m", "60": "1h", "240": "4h", "D": "1d"}
+        rows = await binance_spot_klines(symbol, bars.get(interval, interval + "m"), limit)
+        snapshot = technical_snapshot(rows, "binance")
     else:
         bars = {"1": "1m", "5": "5m", "15": "15m", "30": "30m", "60": "1H", "240": "4H", "D": "1D"}
         rows = await okx_candles(_okx_inst_id(symbol), bar=bars.get(interval, interval + "m"), limit=limit)
@@ -350,7 +363,7 @@ async def _chart_snapshot(symbol: str, provider: str, interval: str = "5", limit
 async def run_pro_tool(
     tool_id: str,
     symbol: str = Query(default="BTCUSDT", min_length=3, max_length=30),
-    provider: Literal["Bybit", "OKX"] = "Bybit",
+    provider: Literal["Bybit", "Binance", "OKX"] = "Bybit",
 ):
     valid_ids = {x["tool_id"] for x in PRO_TOOL_CATALOG}
     if tool_id not in valid_ids:
@@ -534,8 +547,12 @@ async def run_pro_tool(
         if tool_id in {"alpha-momentum", "spot-momentum"}:
             return {"tool_id": tool_id, "symbol": symbol, "timeframe": interval,
                     **momentum_snapshot(snap)}
-        book = await (bybit_orderbook(symbol.replace("-", "")) if provider == "Bybit"
-                      else okx_orderbook(_okx_inst_id(symbol)))
+        if provider == "Bybit":
+            book = await bybit_orderbook(symbol.replace("-", ""))
+        elif provider == "Binance":
+            book = await binance_spot_orderbook(symbol)
+        else:
+            book = await okx_orderbook(_okx_inst_id(symbol))
         return {"tool_id": tool_id, "symbol": symbol, **smart_money_snapshot(book, provider)}
 
     raise HTTPException(status_code=501, detail="Tool implementation is not available")
