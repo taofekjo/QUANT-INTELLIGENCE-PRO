@@ -107,7 +107,7 @@ def enrich_opportunity(base, candles, book, provider):
                  "volume": 0, "trend": 0, "orderbook": 0, "risk": 0}
     evidence = list(base.evidence)
 
-    if base.provider == "Bybit" or base.provider == "OKX":
+    if base.provider in {"Bybit", "Binance", "OKX"}:
         turnover = 0.0
         # The base score already reflects the provider's reported turnover.
         if base.score >= 25:
