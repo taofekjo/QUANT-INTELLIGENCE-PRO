@@ -82,8 +82,10 @@ class EngineSupervisor:
             raise RuntimeError("Runner returned no structured result")
         if result.get("ready") is False:
             raise RuntimeError(str(result.get("reason") or "Required market data is not ready"))
-        if str(result.get("status") or "").upper() in {"DATA_ERROR", "DISABLED", "NOT_CONNECTED"}:
-            raise RuntimeError(str(result.get("reason") or result.get("status")))
+        result_status = str(result.get("status") or "").upper()
+        if result_status in {"DATA_ERROR", "DISABLED", "NOT_CONNECTED", "DEGRADED"}:
+            detail = result.get("error") or result.get("reason") or result.get("policy") or result_status
+            raise RuntimeError(str(detail))
         errors = result.get("provider_errors") or result.get("errors") or []
         count = result.get("count")
         universe_count = result.get("universe_count")
