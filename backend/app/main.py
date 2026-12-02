@@ -832,6 +832,31 @@ async def paper_close(position_id: int, request: PaperCloseRequest):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
+
+@app.get("/api/pro-tools/{tool_id}/compare")
+async def compare_pro_tool_providers(
+    tool_id: str,
+    symbol: str = Query(default="BTCUSDT", min_length=3, max_length=30),
+):
+    """Run the selected analysis independently on both primary exchanges.
+
+    The aggregate is ACTIVE only when both Binance and Bybit return usable data.
+    """
+    from .provider_pair import combine_provider_results
+
+    symbol = _clean_symbol(symbol)
+    results = await asyncio.gather(
+        run_pro_tool(tool_id, symbol, "Binance"),
+        run_pro_tool(tool_id, symbol, "Bybit"),
+        return_exceptions=True,
+    )
+    return combine_provider_results(
+        tool_id=tool_id,
+        symbol=symbol,
+        provider_names=("Binance", "Bybit"),
+        provider_results=results,
+    )
+
 # In production the React build is copied into /app/frontend_dist.
 # API routes are registered before the static mount so /api remains authoritative.
 _frontend = Path(__file__).resolve().parents[1] / "frontend_dist"
