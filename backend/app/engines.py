@@ -7,6 +7,7 @@ from .providers import (
     bybit_open_interest, bybit_funding_history, okx_swap_tickers,
     okx_open_interest, okx_funding_rate,
 )
+from .binance_provider import (spot_tickers as binance_spot_tickers, spot_klines as binance_spot_klines, spot_orderbook as binance_spot_orderbook, futures_tickers as binance_futures_tickers, futures_klines as binance_futures_klines, futures_orderbook as binance_futures_orderbook, futures_open_interest as binance_futures_open_interest, futures_funding_rate as binance_futures_funding_rate)
 from .pro_tools import PRO_TOOL_CATALOG
 from .liquidations import collector
 
@@ -40,22 +41,34 @@ async def engine_registry(force: bool = False):
 
     calls = {
         "bybit_spot": bybit_tickers(),
+        "binance_spot": binance_spot_tickers(),
         "okx_spot": okx_tickers(),
         "bybit_5m": bybit_klines("BTCUSDT", "5", 40),
+        "binance_5m": binance_spot_klines("BTCUSDT", "5m", 40),
         "okx_5m": okx_candles("BTC-USDT", "5m", 40),
         "bybit_1m": bybit_klines("BTCUSDT", "1", 40),
+        "binance_1m": binance_spot_klines("BTCUSDT", "1m", 40),
         "okx_1m": okx_candles("BTC-USDT", "1m", 40),
         "bybit_15m": bybit_klines("BTCUSDT", "15", 40),
+        "binance_15m": binance_spot_klines("BTCUSDT", "15m", 40),
         "okx_15m": okx_candles("BTC-USDT", "15m", 40),
         "bybit_1h": bybit_klines("BTCUSDT", "60", 40),
+        "binance_1h": binance_spot_klines("BTCUSDT", "1h", 40),
         "okx_1h": okx_candles("BTC-USDT", "1H", 40),
         "bybit_4h": bybit_klines("BTCUSDT", "240", 40),
+        "binance_4h": binance_spot_klines("BTCUSDT", "4h", 40),
         "linear_5m": bybit_klines("BTCUSDT", "5", 40, category="linear"),
         "linear_book": bybit_orderbook("BTCUSDT", category="linear"),
         "okx_4h": okx_candles("BTC-USDT", "4H", 40),
         "bybit_book": bybit_orderbook("BTCUSDT"),
+        "binance_book": binance_spot_orderbook("BTCUSDT"),
         "okx_book": okx_orderbook("BTC-USDT"),
         "linear": bybit_linear_tickers(),
+        "binance_linear": binance_futures_tickers(),
+        "binance_linear_5m": binance_futures_klines("BTCUSDT", "5m", 40),
+        "binance_linear_book": binance_futures_orderbook("BTCUSDT"),
+        "binance_open_interest": binance_futures_open_interest("BTCUSDT"),
+        "binance_funding": binance_futures_funding_rate("BTCUSDT", 5),
         "open_interest": bybit_open_interest("BTCUSDT"),
         "funding": bybit_funding_history("BTCUSDT"),
         "okx_swaps": okx_swap_tickers(),
@@ -69,17 +82,19 @@ async def engine_registry(force: bool = False):
     def any_ok(*keys):
         return any(checks[key]["ok"] for key in keys)
 
-    spot = any_ok("bybit_spot", "okx_spot")
-    candles = any_ok("bybit_5m", "okx_5m")
-    minute = any_ok("bybit_1m", "okx_1m")
-    depth = any_ok("bybit_book", "okx_book")
+    spot = any_ok("bybit_spot", "binance_spot", "okx_spot")
+    candles = any_ok("bybit_5m", "binance_5m", "okx_5m")
+    minute = any_ok("bybit_1m", "binance_1m", "okx_1m")
+    depth = any_ok("bybit_book", "binance_book", "okx_book")
     bybit_mtf = all(checks[f"bybit_{tf}"]["ok"] for tf in ("5m", "15m", "1h", "4h"))
     okx_mtf = all(checks[f"okx_{tf}"]["ok"] for tf in ("5m", "15m", "1h", "4h"))
-    mtf = bybit_mtf or okx_mtf
+    binance_mtf = all(checks[f"binance_{tf}"]["ok"] for tf in ("5m", "15m", "1h", "4h"))
+    mtf = bybit_mtf or binance_mtf or okx_mtf
     bybit_derivatives = all(checks[key]["ok"] for key in ("linear", "open_interest", "funding"))
     okx_derivatives = all(checks[key]["ok"] for key in ("okx_swaps", "okx_open_interest", "okx_funding"))
-    derivatives = bybit_derivatives or okx_derivatives
-    derivatives_provider = "Bybit Linear" if bybit_derivatives else "OKX SWAP" if okx_derivatives else "Bybit / OKX"
+    binance_derivatives = all(checks[key]["ok"] for key in ("binance_linear", "binance_open_interest", "binance_funding"))
+    derivatives = bybit_derivatives or binance_derivatives or okx_derivatives
+    derivatives_provider = "Bybit Linear" if bybit_derivatives else "Binance USD-M" if binance_derivatives else "OKX SWAP" if okx_derivatives else "Binance / Bybit"
 
     def state(engine_id, name, ok, reason, provider=None, disabled=False, error_keys=()):
         errors = [checks[key]["error"] for key in error_keys if checks[key]["error"]]
@@ -93,6 +108,7 @@ async def engine_registry(force: bool = False):
 
     states = [
         state("market_bybit", "Bybit Spot Market Data", checks["bybit_spot"]["ok"], "فحص أسعار Bybit Spot", "Bybit", error_keys=("bybit_spot",)),
+        state("market_binance", "Binance Spot Market Data", checks["binance_spot"]["ok"], "فحص أسعار Binance Spot", "Binance", error_keys=("binance_spot",)),
         state("market_okx", "OKX Spot Market Data", checks["okx_spot"]["ok"], "فحص أسعار OKX Spot", "OKX", error_keys=("okx_spot",)),
         state("candles_orderbook", "Candles & Order Book", candles and depth, "شموع 5m ودفتر أوامر متاحان", "Bybit / OKX", error_keys=("bybit_5m", "okx_5m", "bybit_book", "okx_book")),
         # Restore the original legacy engine ID so existing clients and dashboards
@@ -104,19 +120,19 @@ async def engine_registry(force: bool = False):
     catalog = {item["tool_id"]: item for item in PRO_TOOL_CATALOG}
     tool_checks = {
         "vip-filter": (spot and candles, "أسعار السوق + شموع 5m", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m")),
-        "smart-chart": (candles, "شموع 5m", ("bybit_5m", "okx_5m")),
+        "smart-chart": (candles, "شموع 5m", ("bybit_5m", "binance_5m", "okx_5m")),
         "smart-chart-alpha": (candles, "شموع وحجم 5m", ("bybit_5m", "okx_5m")),
         "smart-chart-mtf": (mtf, "أطر 5m و15m و1h و4h لدى مزود واحد", ("bybit_5m", "bybit_15m", "bybit_1h", "bybit_4h", "okx_5m", "okx_15m", "okx_1h", "okx_4h")),
         "mean-reversion": (candles, "شموع كافية لحساب المتوسط", ("bybit_5m", "okx_5m")),
-        "coin-directory": (spot, "أسعار Spot", ("bybit_spot", "okx_spot")),
-        "alpha-momentum": (minute, "شموع الدقيقة", ("bybit_1m", "okx_1m")),
-        "smart-money": (depth, "دفتر أوامر", ("bybit_book", "okx_book")),
+        "coin-directory": (spot, "أسعار Spot", ("bybit_spot", "binance_spot", "okx_spot")),
+        "alpha-momentum": (minute, "شموع الدقيقة", ("bybit_1m", "binance_1m", "okx_1m")),
+        "smart-money": (depth, "دفتر أوامر", ("bybit_book", "binance_book", "okx_book")),
         "spot-momentum": (minute and candles, "شموع 1m و5m", ("bybit_1m", "okx_1m", "bybit_5m", "okx_5m")),
         "volume-scanner": (spot, "قيمة التداول والحجم", ("bybit_spot", "okx_spot")),
         "market-report": (spot, "أسعار Spot", ("bybit_spot", "okx_spot")),
         "strategy-basket": (spot and candles, "أسعار Spot + تحليل الشموع", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m")),
         "trade-signals": (spot and candles and depth, "أسعار + شموع + دفتر أوامر", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m", "bybit_book", "okx_book")),
-        "futures-radar": (checks["linear"]["ok"] and checks["linear_5m"]["ok"] and checks["linear_book"]["ok"], "عقود Bybit Linear + شموع ودفتر العقود", ("linear", "linear_5m", "linear_book")),
+        "futures-radar": ((checks["linear"]["ok"] and checks["linear_5m"]["ok"] and checks["linear_book"]["ok"]) or (checks["binance_linear"]["ok"] and checks["binance_linear_5m"]["ok"] and checks["binance_linear_book"]["ok"]), "عقود Binance USD-M أو Bybit Linear + شموع ودفتر العقود", ("linear", "linear_5m", "linear_book", "binance_linear", "binance_linear_5m", "binance_linear_book")),
         "japanese-candles": (candles, "شموع 5m لنماذج الشموع اليابانية", ("bybit_5m", "okx_5m")),
         "professional-filter": (spot and candles, "أسعار السوق + شموع 5m", ("bybit_spot", "okx_spot", "bybit_5m", "okx_5m")),
         "orderbook-radar": (depth, "دفتر أوامر صالح", ("bybit_book", "okx_book")),
