@@ -17,6 +17,7 @@ from .providers import (
     okx_funding_rate, okx_open_interest,
 )
 from .scanner import scan_bybit, scan_okx, enrich_opportunity
+from .binance_provider import (spot_tickers as binance_spot_tickers, spot_klines as binance_spot_klines, spot_orderbook as binance_spot_orderbook, futures_tickers as binance_futures_tickers, futures_klines as binance_futures_klines, futures_orderbook as binance_futures_orderbook, futures_open_interest as binance_futures_open_interest, futures_funding_rate as binance_futures_funding_rate)
 from .engines import engine_registry
 from .engine_runtime import supervisor
 from .pro_tools import (
@@ -87,30 +88,50 @@ async def start_public_liquidation_stream():
     supervisor.register("futures-radar", "USDT Linear Futures Radar", 240, futures_opportunities)
 
     async def derivatives_context():
-        rows = await bybit_linear_tickers()
-        ranked = sorted(
-            (row for row in rows if str(row.get("symbol", "")).endswith("USDT")),
-            key=lambda row: float(row.get("turnover24h") or 0), reverse=True
-        )[:5]
-        async def inspect(row):
+        bybit_rows, binance_rows = await asyncio.gather(
+            bybit_linear_tickers(), binance_futures_tickers(), return_exceptions=True
+        )
+        ranked = []
+        if not isinstance(bybit_rows, Exception):
+            ranked.extend(("Bybit Linear", row) for row in bybit_rows if str(row.get("symbol", "")).endswith("USDT"))
+        if not isinstance(binance_rows, Exception):
+            ranked.extend(("Binance USD-M", row) for row in binance_rows if str(row.get("symbol", "")).endswith("USDT"))
+        ranked.sort(key=lambda item: float(item[1].get("turnover24h") or item[1].get("quoteVolume") or 0), reverse=True)
+        ranked = ranked[:10]
+
+        async def inspect(source, row):
             symbol = str(row["symbol"])
-            oi, funding = await asyncio.gather(
-                bybit_open_interest(symbol), bybit_funding_history(symbol),
-                return_exceptions=True
-            )
+            if source == "Bybit Linear":
+                oi, funding = await asyncio.gather(
+                    bybit_open_interest(symbol), bybit_funding_history(symbol),
+                    return_exceptions=True
+                )
+            else:
+                oi, funding = await asyncio.gather(
+                    binance_futures_open_interest(symbol), binance_futures_funding_rate(symbol),
+                    return_exceptions=True
+                )
             return {
-                "symbol": symbol,
+                "symbol": symbol, "provider": source,
                 "open_interest": oi if not isinstance(oi, Exception) else None,
                 "funding": funding if not isinstance(funding, Exception) else None,
                 "errors": [str(x) for x in (oi, funding) if isinstance(x, Exception)],
             }
-        results = await asyncio.gather(*(inspect(row) for row in ranked))
+
+        results = await asyncio.gather(*(inspect(source, row) for source, row in ranked))
         successful = sum(bool(x["open_interest"] or x["funding"]) for x in results)
+        provider_errors = []
+        if isinstance(bybit_rows, Exception):
+            provider_errors.append({"provider": "Bybit Linear", "error": str(bybit_rows)})
+        if isinstance(binance_rows, Exception):
+            provider_errors.append({"provider": "Binance USD-M", "error": str(binance_rows)})
         if ranked and successful == 0:
-            raise RuntimeError("Bybit returned no usable OI or funding data for top contracts")
-        return {"provider": "Bybit Linear", "symbols_checked": len(results),
-                "successful_symbols": successful, "results": results,
-                "mode": "paper", "live_trading_enabled": False}
+            raise RuntimeError("Both Binance USD-M and Bybit Linear returned no usable OI or funding data")
+        if not ranked:
+            raise RuntimeError("Both Binance USD-M and Bybit Linear futures ticker sources failed or returned no symbols")
+        return {"provider": "Binance USD-M / Bybit Linear", "symbols_checked": len(results),
+                "successful_symbols": successful, "provider_errors": provider_errors,
+                "results": results, "mode": "paper", "live_trading_enabled": False}
 
     supervisor.register("derivatives", "Open Interest & Funding Context", 300, derivatives_context)
 
@@ -127,7 +148,19 @@ async def start_public_liquidation_stream():
         if tool_id in {"derivatives", "liquidations"}:
             continue  # dedicated runners with provider-specific readiness checks are registered below
         async def run_catalog_tool(tool_id=tool_id):
-            return await run_pro_tool(tool_id, "BTCUSDT", "Bybit")
+            try:
+                result = await run_pro_tool(tool_id, "BTCUSDT", "Bybit")
+                if isinstance(result, dict) and result.get("ready") is False:
+                    return await run_pro_tool(tool_id, "BTCUSDT", "Binance")
+                return result
+            except Exception as primary_error:
+                try:
+                    return await run_pro_tool(tool_id, "BTCUSDT", "Binance")
+                except Exception as fallback_error:
+                    raise RuntimeError(
+                        f"Bybit failed ({type(primary_error).__name__}: {primary_error}); "
+                        f"Binance fallback failed ({type(fallback_error).__name__}: {fallback_error})"
+                    )
         supervisor.register(tool_id, tool["name"], 300, run_catalog_tool, scheduled=False)
 
     async def run_liquidations_engine():
@@ -141,17 +174,27 @@ async def start_public_liquidation_stream():
         rows = await bybit_tickers()
         return {"count": len(rows), "provider": "Bybit Spot"}
 
+    async def run_market_binance():
+        rows = await binance_spot_tickers()
+        return {"count": len(rows), "provider": "Binance Spot"}
+
     async def run_market_okx():
         rows = await okx_tickers()
         return {"count": len(rows), "provider": "OKX Spot"}
 
     supervisor.register("liquidations", "رادار التصفية", 300, run_liquidations_engine, scheduled=False)
     supervisor.register("market_bybit", "Bybit Spot Market Data", 300, run_market_bybit, scheduled=False)
+    supervisor.register("market_binance", "Binance Spot Market Data", 300, run_market_binance, scheduled=False)
     supervisor.register("market_okx", "OKX Spot Market Data", 300, run_market_okx, scheduled=False)
 
     async def run_candles_orderbook():
-        candles, book = await asyncio.gather(bybit_klines("BTCUSDT", "5", 80), bybit_orderbook("BTCUSDT"))
-        return {"symbol": "BTCUSDT", "candles_count": len(candles), "bid_levels": len(book.get("b", [])), "ask_levels": len(book.get("a", []))}
+        try:
+            candles, book = await asyncio.gather(bybit_klines("BTCUSDT", "5", 80), bybit_orderbook("BTCUSDT"))
+            source = "Bybit"
+        except Exception:
+            candles, book = await asyncio.gather(binance_spot_klines("BTCUSDT", "5m", 80), binance_spot_orderbook("BTCUSDT"))
+            source = "Binance"
+        return {"symbol": "BTCUSDT", "provider": source, "candles_count": len(candles), "bid_levels": len(book.get("b", [])), "ask_levels": len(book.get("a", []))}
 
     async def run_paper_risk():
         return {"summary": paper_summary(), "mode": "paper", "live_trading_enabled": False}
@@ -225,6 +268,9 @@ async def _enrich(item, provider):
                 bybit_orderbook(item.symbol.replace("-", "")),
             )
             return enrich_opportunity(item, candles, book, "bybit")
+        if provider == "Binance":
+            candles, book = await asyncio.gather(binance_spot_klines(item.symbol, "5m", 100), binance_spot_orderbook(item.symbol))
+            return enrich_opportunity(item, candles, book, "binance")
         inst_id = _okx_inst_id(item.symbol)
         candles, book = await asyncio.gather(okx_candles(inst_id), okx_orderbook(inst_id))
         return enrich_opportunity(item, candles, book, "okx")
@@ -236,28 +282,42 @@ async def _enrich(item, provider):
 
 @app.get("/api/futures/opportunities")
 async def futures_opportunities():
-    """Scan USDT linear perpetual contracts; never sends orders."""
+    """Scan Binance and Bybit USDT perpetuals; never sends orders."""
     errors = []
+    candidates_by_symbol = {}
     try:
         rows = await bybit_linear_tickers()
+        for item in scan_bybit(rows):
+            candidates_by_symbol[item.symbol] = item
     except Exception as exc:
-        return {"mode": "paper", "market": "linear", "count": 0, "opportunities": [],
-                "provider_errors": [{"provider": "Bybit Linear", "error": f"{type(exc).__name__}: {exc}"}],
-                "live_trading_enabled": False}
-    candidates = scan_bybit(rows)
-    candidates = candidates[:30]
+        errors.append({"provider": "Bybit Linear", "error": f"{type(exc).__name__}: {exc}"})
+    try:
+        rows = await binance_futures_tickers()
+        for item in scan_bybit(rows):
+            item.provider = "Binance"
+            candidates_by_symbol.setdefault(item.symbol, item)
+    except Exception as exc:
+        errors.append({"provider": "Binance USD-M Futures", "error": f"{type(exc).__name__}: {exc}"})
+    candidates = sorted(candidates_by_symbol.values(), key=lambda x: x.score, reverse=True)[:30]
     semaphore = asyncio.Semaphore(5)
 
-    async def enrich_linear(item):
+    async def enrich_contract(item):
         async with semaphore:
             try:
                 symbol = item.symbol.replace("-", "")
-                candles, book = await asyncio.gather(
-                    bybit_klines(symbol, interval="5", limit=100, category="linear"),
-                    bybit_orderbook(symbol, category="linear"),
-                )
-                enriched = enrich_opportunity(item, candles, book, "bybit")
-                enriched.risk_note = "عقد دائم USDT — " + enriched.risk_note
+                if item.provider == "Binance":
+                    candles, book = await asyncio.gather(
+                        binance_futures_klines(symbol, "5m", 100),
+                        binance_futures_orderbook(symbol),
+                    )
+                    enriched = enrich_opportunity(item, candles, book, "binance")
+                else:
+                    candles, book = await asyncio.gather(
+                        bybit_klines(symbol, interval="5", limit=100, category="linear"),
+                        bybit_orderbook(symbol, category="linear"),
+                    )
+                    enriched = enrich_opportunity(item, candles, book, "bybit")
+                enriched.risk_note = f"عقد دائم USDT — {enriched.risk_note}"
                 return enriched
             except Exception as exc:
                 item.phase = "DATA_INCOMPLETE"
@@ -265,12 +325,12 @@ async def futures_opportunities():
                 item.risk_note = f"تعذر تحليل بيانات العقد: {type(exc).__name__}: {exc}"
                 return item
 
-    results = await asyncio.gather(*(enrich_linear(x) for x in candidates))
+    results = await asyncio.gather(*(enrich_contract(x) for x in candidates))
     results.sort(key=lambda x: x.score, reverse=True)
     return {"mode": "paper", "market": "linear", "count": len(results),
-            "opportunities": [x.model_dump() for x in results],
+            "universe_count": len(candidates), "opportunities": [x.model_dump() for x in results],
             "provider_errors": errors, "live_trading_enabled": False,
-            "analysis_note": "عقود Bybit USDT الدائمة؛ بيانات التحليل لا تنفذ أوامر."}
+            "analysis_note": "عقود USDT الدائمة من Binance USD-M وBybit Linear؛ بيانات التحليل لا تنفذ أوامر."}
 
 
 @app.get("/api/opportunities")
@@ -280,6 +340,14 @@ async def opportunities(max_symbols: int | None = Query(default=None, ge=1, le=2
         results.extend(scan_bybit(await bybit_tickers()))
     except Exception as exc:
         errors.append({"provider": "Bybit", "error": f"{type(exc).__name__}: {exc}"})
+    try:
+        binance_rows = await binance_spot_tickers()
+        binance_results = scan_bybit(binance_rows)
+        for item in binance_results:
+            item.provider = "Binance"
+        results.extend(binance_results)
+    except Exception as exc:
+        errors.append({"provider": "Binance", "error": f"{type(exc).__name__}: {exc}"})
     try:
         results.extend(scan_okx(await okx_tickers()))
     except Exception as exc:
@@ -323,21 +391,22 @@ async def opportunities(max_symbols: int | None = Query(default=None, ge=1, le=2
 
 async def _market_rows():
     rows, errors = [], []
-    bybit, okx = await asyncio.gather(bybit_tickers(), okx_tickers(), return_exceptions=True)
-    if isinstance(bybit, Exception):
-        errors.append({"provider": "Bybit", "error": str(bybit)})
-    else:
-        rows.extend((x, "Bybit") for x in bybit)
-    if isinstance(okx, Exception):
-        errors.append({"provider": "OKX", "error": str(okx)})
-    else:
-        rows.extend((x, "OKX") for x in okx)
+    bybit, binance, okx = await asyncio.gather(bybit_tickers(), binance_spot_tickers(), okx_tickers(), return_exceptions=True)
+    for source, result in (("Bybit", bybit), ("Binance", binance), ("OKX", okx)):
+        if isinstance(result, Exception):
+            errors.append({"provider": source, "error": str(result)})
+        else:
+            rows.extend((x, source) for x in result)
     return rows, errors
 
 async def _chart_snapshot(symbol: str, provider: str, interval: str = "5", limit: int = 120):
     if provider == "Bybit":
         rows = await bybit_klines(symbol.replace("-", ""), interval=interval, limit=limit)
         snapshot = technical_snapshot(rows, "bybit")
+    elif provider == "Binance":
+        bars = {"1": "1m", "5": "5m", "15": "15m", "30": "30m", "60": "1h", "240": "4h", "D": "1d"}
+        rows = await binance_spot_klines(symbol, bars.get(interval, interval + "m"), limit)
+        snapshot = technical_snapshot(rows, "binance")
     else:
         bars = {"1": "1m", "5": "5m", "15": "15m", "30": "30m", "60": "1H", "240": "4H", "D": "1D"}
         rows = await okx_candles(_okx_inst_id(symbol), bar=bars.get(interval, interval + "m"), limit=limit)
@@ -350,7 +419,7 @@ async def _chart_snapshot(symbol: str, provider: str, interval: str = "5", limit
 async def run_pro_tool(
     tool_id: str,
     symbol: str = Query(default="BTCUSDT", min_length=3, max_length=30),
-    provider: Literal["Bybit", "OKX"] = "Bybit",
+    provider: Literal["Bybit", "Binance", "OKX"] = "Bybit",
 ):
     valid_ids = {x["tool_id"] for x in PRO_TOOL_CATALOG}
     if tool_id not in valid_ids:
@@ -484,7 +553,7 @@ async def run_pro_tool(
             return {"tool_id": tool_id, "count": len(results), "results": results, "provider_errors": errors}
         by_provider = {
             source: market_overview([row for row, name in rows if name == source], source)
-            for source in ("Bybit", "OKX")
+            for source in ("Bybit", "Binance", "OKX")
             if any(name == source for _, name in rows)
         }
         return {"tool_id": tool_id, "providers": by_provider, "provider_errors": errors}
@@ -534,8 +603,12 @@ async def run_pro_tool(
         if tool_id in {"alpha-momentum", "spot-momentum"}:
             return {"tool_id": tool_id, "symbol": symbol, "timeframe": interval,
                     **momentum_snapshot(snap)}
-        book = await (bybit_orderbook(symbol.replace("-", "")) if provider == "Bybit"
-                      else okx_orderbook(_okx_inst_id(symbol)))
+        if provider == "Bybit":
+            book = await bybit_orderbook(symbol.replace("-", ""))
+        elif provider == "Binance":
+            book = await binance_spot_orderbook(symbol)
+        else:
+            book = await okx_orderbook(_okx_inst_id(symbol))
         return {"tool_id": tool_id, "symbol": symbol, **smart_money_snapshot(book, provider)}
 
     raise HTTPException(status_code=501, detail="Tool implementation is not available")
@@ -547,10 +620,13 @@ async def derivatives_snapshot(symbol: str):
     clean_bybit = symbol.replace("-", "")
     tasks = await asyncio.gather(
         bybit_linear_tickers(), bybit_open_interest(clean_bybit), bybit_funding_history(clean_bybit),
+        binance_futures_tickers(), binance_futures_open_interest(clean_bybit), binance_futures_funding_rate(clean_bybit),
         okx_swap_tickers(), okx_open_interest(inst_id), okx_funding_rate(inst_id),
         return_exceptions=True,
     )
-    names = ("bybit_tickers", "bybit_open_interest", "bybit_funding", "okx_tickers", "okx_open_interest", "okx_funding")
+    names = ("bybit_tickers", "bybit_open_interest", "bybit_funding",
+             "binance_tickers", "binance_open_interest", "binance_funding",
+             "okx_tickers", "okx_open_interest", "okx_funding")
     data, errors = {}, []
     for name, value in zip(names, tasks):
         if isinstance(value, Exception):
@@ -558,6 +634,7 @@ async def derivatives_snapshot(symbol: str):
         else:
             data[name] = value
     bybit_ticker = next((x for x in data.get("bybit_tickers", []) if x.get("symbol") == clean_bybit), None)
+    binance_ticker = next((x for x in data.get("binance_tickers", []) if x.get("symbol") == clean_bybit), None)
     okx_ticker = next((x for x in data.get("okx_tickers", []) if x.get("instId") == inst_id), None)
     return {
         "symbol": symbol, "mode": "paper", "live_trading_enabled": False,
@@ -566,6 +643,11 @@ async def derivatives_snapshot(symbol: str):
                 "ticker": bybit_ticker,
                 "open_interest": data.get("bybit_open_interest", []),
                 "funding_history": data.get("bybit_funding", []),
+            },
+            "Binance USD-M": {
+                "ticker": binance_ticker,
+                "open_interest": data.get("binance_open_interest"),
+                "funding_history": data.get("binance_funding", []),
             },
             "OKX": {
                 "ticker": okx_ticker,
