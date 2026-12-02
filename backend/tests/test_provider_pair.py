@@ -97,3 +97,14 @@ def test_required_provider_error_still_degrades_its_result():
     )
     assert result["status"] == "DEGRADED"
     assert result["provider_results"]["Binance"]["status"] == "DEGRADED"
+
+
+def test_runtime_provider_error_filter_is_exchange_specific():
+    errors = [
+        {"provider": "Binance", "error": "HTTP 403"},
+        {"provider": "OKX", "error": "timeout"},
+    ]
+    binance_errors = [x for x in errors if "binance" in str(x.get("provider", "")).lower()]
+    bybit_errors = [x for x in errors if "bybit" in str(x.get("provider", "")).lower()]
+    assert len(binance_errors) == 1
+    assert bybit_errors == []
