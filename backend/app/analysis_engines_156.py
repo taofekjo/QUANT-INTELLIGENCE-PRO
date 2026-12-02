@@ -84,7 +84,7 @@ def _calc(spec: EngineSpec, data: dict[str, Any]) -> tuple[float, dict[str, Any]
     if spec.required == "orderbook" and not (data.get("binance_book") and data.get("bybit_book")):
         raise ValueError("دفتر الأوامر غير متاح من المنصتين")
     if spec.required == "derivatives" and not all(data.get(k) is not None for k in
-        ("binance_oi_change", "bybit_oi_change", "binance_funding", "bybit_funding")):
+        ("binance_oi_level", "bybit_oi_level", "binance_funding", "bybit_funding")):
         raise ValueError("بيانات OI والتمويل غير مكتملة من Binance وBybit")
 
     if spec.family == "trend_slope":
@@ -173,10 +173,12 @@ def _calc(spec: EngineSpec, data: dict[str, Any]) -> tuple[float, dict[str, Any]
         v = basis*20
         details = {"binance_price": pa, "bybit_price": pb, "basis_pct": basis}
     elif spec.family == "derivatives_pressure":
-        oi = (float(data["binance_oi_change"])+float(data["bybit_oi_change"]))/2
+        binance_oi = float(data["binance_oi_level"])
+        bybit_oi = float(data["bybit_oi_level"])
         funding = (float(data["binance_funding"])+float(data["bybit_funding"]))/2
-        v = oi*5 - funding*10000
-        details = {"mean_oi_change_pct": oi, "mean_funding_rate": funding}
+        oi_basis_pct = ((binance_oi / bybit_oi) - 1) * 100 if bybit_oi else 0.0
+        v = oi_basis_pct * 2 - funding * 10000
+        details = {"open_interest_basis_pct": oi_basis_pct, "mean_funding_rate": funding}
     else:
         raise ValueError("Unknown analysis family")
     return _score(v), details
@@ -187,7 +189,7 @@ def run_156_engines(data: dict[str, Any]) -> dict[str, Any]:
     for spec in ENGINE_156_CATALOG:
         try:
             score, details = _calc(spec, data)
-            direction = "BULLISH_BIAS" if score >= 20 else "BEARISH_BIAS" if score <= -20 else "NEUTRAL"
+            direction = ("VOLATILITY_EXPANSION" if score >= 20 else "VOLATILITY_COMPRESSION" if score <= -20 else "NORMAL_VOLATILITY") if spec.family == "volatility_regime" else ("BINANCE_PREMIUM" if score >= 5 else "BYBIT_PREMIUM" if score <= -5 else "PRICE_PARITY") if spec.family == "cross_exchange_basis" else ("BULLISH_BIAS" if score >= 20 else "BEARISH_BIAS" if score <= -20 else "NEUTRAL")
             results.append({
                 "engine_id": spec.engine_id, "name": spec.name,
                 "family": spec.family, "window": spec.window,
