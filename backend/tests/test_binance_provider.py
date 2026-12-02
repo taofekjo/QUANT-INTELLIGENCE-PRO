@@ -34,10 +34,6 @@ def test_binance_klines_and_orderbook_use_public_spot_endpoints(monkeypatch):
         return {"bids": [["1", "10"]], "asks": [["2", "8"]], "lastUpdateId": 1}
 
     monkeypatch.setattr(binance_provider, "_get", fake_get)
-    candles, book = asyncio.run(asyncio.gather(
-        binance_provider.spot_klines("BTCUSDT", "5m", 40),
-        binance_provider.spot_orderbook("BTCUSDT"),
-    )) if False else (None, None)
     async def collect():
         return await asyncio.gather(
             binance_provider.spot_klines("BTCUSDT", "5m", 40),
