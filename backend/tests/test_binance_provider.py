@@ -76,3 +76,37 @@ def test_binance_futures_endpoints_are_market_data_only(monkeypatch):
     assert funding[0]["fundingRate"] == "0.0001"
     assert all(base == binance_provider.FUTURES for base, _, _ in seen)
     assert all(not any(word in path.lower() for word in ("order", "trade")) for _, path, _ in seen)
+
+
+
+def test_binance_spot_host_failover_skips_blocked_418_host(monkeypatch):
+    calls = []
+
+    async def fake_get(base, path, params=None):
+        calls.append(base)
+        if base == binance_provider.SPOT:
+            request = __import__("httpx").Request("GET", base + path)
+            response = __import__("httpx").Response(418, request=request)
+            raise __import__("httpx").HTTPStatusError("I'm a teapot", request=request, response=response)
+        return [{"symbol": "BTCUSDT", "lastPrice": "1", "priceChangePercent": "0", "quoteVolume": "10"}]
+
+    monkeypatch.setattr(binance_provider, "_get", fake_get)
+    rows = asyncio.run(binance_provider.spot_tickers())
+    assert rows[0]["symbol"] == "BTCUSDT"
+    assert calls[:2] == [binance_provider.SPOT, binance_provider.SPOT_HOSTS[1]]
+
+
+def test_binance_all_spot_hosts_fail_with_clear_diagnostic(monkeypatch):
+    async def fake_get(base, path, params=None):
+        request = __import__("httpx").Request("GET", base + path)
+        response = __import__("httpx").Response(418, request=request)
+        raise __import__("httpx").HTTPStatusError("I'm a teapot", request=request, response=response)
+
+    monkeypatch.setattr(binance_provider, "_get", fake_get)
+    try:
+        asyncio.run(binance_provider.spot_tickers())
+    except RuntimeError as exc:
+        assert "All Binance public-data hosts failed" in str(exc)
+        assert "HTTP 418" in str(exc)
+    else:
+        raise AssertionError("All-host failure must remain visible")
