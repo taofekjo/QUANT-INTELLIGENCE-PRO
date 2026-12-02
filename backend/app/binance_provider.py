@@ -66,7 +66,7 @@ async def _get_any(hosts: tuple[str, ...], path: str, params: dict | None = None
             last_error = exc
             if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (418, 429) and exc.response.status_code < 500:
                 raise
-    raise RuntimeError(f"All Binance public endpoints failed for {path}: {last_error}")
+    raise RuntimeError(f"All Binance public-data hosts failed for {path}: {last_error}")
 
 
 def _ticker(row: dict[str, Any]) -> dict[str, Any]:
