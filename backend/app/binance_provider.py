@@ -5,7 +5,9 @@ from typing import Any
 import httpx
 
 SPOT = "https://api.binance.com"
+SPOT_HOSTS = (SPOT, "https://data-api.binance.vision", "https://api1.binance.com", "https://api2.binance.com", "https://api3.binance.com")
 FUTURES = "https://fapi.binance.com"
+FUTURES_HOSTS = (FUTURES, "https://fapi1.binance.com", "https://fapi2.binance.com", "https://fapi3.binance.com")
 TIMEOUT = 12.0
 MAX_ATTEMPTS = 3
 
@@ -35,6 +37,25 @@ async def _get(base: str, path: str, params: dict | None = None) -> Any:
     raise RuntimeError(f"Binance request failed after retries: {last_error}")
 
 
+async def _get_any(hosts: tuple[str, ...], path: str, params: dict | None = None) -> Any:
+    """Try official Binance public-data hosts in order.
+
+    HTTP 418/403 is not retried against the same host: it commonly indicates
+    an IP/edge restriction. Move to an alternate official market-data host.
+    """
+    errors = []
+    for host in hosts:
+        try:
+            return await _get(host, path, params)
+        except httpx.HTTPStatusError as exc:
+            errors.append(f"{host}: HTTP {exc.response.status_code}")
+            if exc.response.status_code not in (403, 418, 429) and exc.response.status_code < 500:
+                raise
+        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+            errors.append(f"{host}: {type(exc).__name__}")
+    raise RuntimeError("All Binance public-data hosts failed: " + "; ".join(errors))
+
+
 def _ticker(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "symbol": row.get("symbol"),
@@ -45,12 +66,12 @@ def _ticker(row: dict[str, Any]) -> dict[str, Any]:
 
 
 async def spot_tickers() -> list[dict[str, Any]]:
-    rows = await _get(SPOT, "/api/v3/ticker/24hr")
+    rows = await _get_any(SPOT_HOSTS, "/api/v3/ticker/24hr")
     return [_ticker(row) for row in rows if isinstance(row, dict)]
 
 
 async def spot_klines(symbol: str, interval: str = "5m", limit: int = 80) -> list[list]:
-    rows = await _get(SPOT, "/api/v3/klines", {
+    rows = await _get_any(SPOT_HOSTS, "/api/v3/klines", {
         "symbol": symbol.replace("-", "").upper(), "interval": interval,
         "limit": min(max(int(limit), 1), 1000),
     })
@@ -58,7 +79,7 @@ async def spot_klines(symbol: str, interval: str = "5m", limit: int = 80) -> lis
 
 
 async def spot_orderbook(symbol: str, limit: int = 100) -> dict[str, Any]:
-    data = await _get(SPOT, "/api/v3/depth", {
+    data = await _get_any(SPOT_HOSTS, "/api/v3/depth", {
         "symbol": symbol.replace("-", "").upper(),
         "limit": min(max(int(limit), 5), 5000),
     })
@@ -66,12 +87,12 @@ async def spot_orderbook(symbol: str, limit: int = 100) -> dict[str, Any]:
 
 
 async def futures_tickers() -> list[dict[str, Any]]:
-    rows = await _get(FUTURES, "/fapi/v1/ticker/24hr")
+    rows = await _get_any(FUTURES_HOSTS, "/fapi/v1/ticker/24hr")
     return [_ticker(row) for row in rows if isinstance(row, dict)]
 
 
 async def futures_klines(symbol: str, interval: str = "5m", limit: int = 100) -> list[list]:
-    rows = await _get(FUTURES, "/fapi/v1/klines", {
+    rows = await _get_any(FUTURES_HOSTS, "/fapi/v1/klines", {
         "symbol": symbol.replace("-", "").upper(), "interval": interval,
         "limit": min(max(int(limit), 1), 1500),
     })
@@ -79,7 +100,7 @@ async def futures_klines(symbol: str, interval: str = "5m", limit: int = 100) ->
 
 
 async def futures_orderbook(symbol: str, limit: int = 100) -> dict[str, Any]:
-    data = await _get(FUTURES, "/fapi/v1/depth", {
+    data = await _get_any(FUTURES_HOSTS, "/fapi/v1/depth", {
         "symbol": symbol.replace("-", "").upper(),
         "limit": min(max(int(limit), 5), 1000),
     })
@@ -87,11 +108,11 @@ async def futures_orderbook(symbol: str, limit: int = 100) -> dict[str, Any]:
 
 
 async def futures_open_interest(symbol: str) -> dict[str, Any]:
-    return await _get(FUTURES, "/fapi/v1/openInterest", {"symbol": symbol.replace("-", "").upper()})
+    return await _get_any(FUTURES_HOSTS, "/fapi/v1/openInterest", {"symbol": symbol.replace("-", "").upper()})
 
 
 async def futures_funding_rate(symbol: str, limit: int = 20) -> list[dict[str, Any]]:
-    rows = await _get(FUTURES, "/fapi/v1/fundingRate", {
+    rows = await _get_any(FUTURES_HOSTS, "/fapi/v1/fundingRate", {
         "symbol": symbol.replace("-", "").upper(), "limit": min(max(int(limit), 1), 1000),
     })
     return rows if isinstance(rows, list) else []
