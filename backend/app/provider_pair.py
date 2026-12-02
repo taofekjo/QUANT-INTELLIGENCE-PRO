@@ -5,14 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 
-def _usable(payload: Any, required_provider: str) -> tuple[bool, str | None]:
+def _usable(payload: Any, required_provider: str, shared_provider_errors: list[Any]) -> tuple[bool, str | None]:
     if not isinstance(payload, dict):
         return False, "Provider returned a non-object response"
     if payload.get("error"):
         return False, str(payload["error"])
     if payload.get("ready") is False:
         return False, str(payload.get("reason") or "Required market data is not ready")
-    provider_errors = payload.get("provider_errors") or []
+    provider_errors = list(payload.get("provider_errors") or []) + list(shared_provider_errors)
     relevant_errors = []
     for item in provider_errors:
         if not isinstance(item, dict):
@@ -39,6 +39,12 @@ def combine_provider_results(
 ) -> dict[str, Any]:
     """Keep per-exchange results separate; never hide a missing primary provider."""
     exchanges: dict[str, Any] = {}
+    shared_provider_errors = [
+        item
+        for result in provider_results
+        if isinstance(result, dict)
+        for item in (result.get("provider_errors") or [])
+    ]
     for name, result in zip(provider_names, provider_results):
         if isinstance(result, BaseException):
             exchanges[name] = {
@@ -47,7 +53,7 @@ def combine_provider_results(
                 "data": None,
             }
             continue
-        usable, reason = _usable(result, name)
+        usable, reason = _usable(result, name, shared_provider_errors)
         exchanges[name] = {
             "status": "ACTIVE" if usable else "DEGRADED",
             "error": reason,
