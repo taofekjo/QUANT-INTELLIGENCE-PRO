@@ -553,7 +553,7 @@ async def run_pro_tool(
             return {"tool_id": tool_id, "count": len(results), "results": results, "provider_errors": errors}
         by_provider = {
             source: market_overview([row for row, name in rows if name == source], source)
-            for source in ("Bybit", "OKX")
+            for source in ("Bybit", "Binance", "OKX")
             if any(name == source for _, name in rows)
         }
         return {"tool_id": tool_id, "providers": by_provider, "provider_errors": errors}
