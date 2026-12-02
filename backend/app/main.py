@@ -240,28 +240,42 @@ async def _enrich(item, provider):
 
 @app.get("/api/futures/opportunities")
 async def futures_opportunities():
-    """Scan USDT linear perpetual contracts; never sends orders."""
+    """Scan Binance and Bybit USDT perpetuals; never sends orders."""
     errors = []
+    candidates_by_symbol = {}
     try:
         rows = await bybit_linear_tickers()
+        for item in scan_bybit(rows):
+            candidates_by_symbol[item.symbol] = item
     except Exception as exc:
-        return {"mode": "paper", "market": "linear", "count": 0, "opportunities": [],
-                "provider_errors": [{"provider": "Bybit Linear", "error": f"{type(exc).__name__}: {exc}"}],
-                "live_trading_enabled": False}
-    candidates = scan_bybit(rows)
-    candidates = candidates[:30]
+        errors.append({"provider": "Bybit Linear", "error": f"{type(exc).__name__}: {exc}"})
+    try:
+        rows = await binance_futures_tickers()
+        for item in scan_bybit(rows):
+            item.provider = "Binance"
+            candidates_by_symbol.setdefault(item.symbol, item)
+    except Exception as exc:
+        errors.append({"provider": "Binance USD-M Futures", "error": f"{type(exc).__name__}: {exc}"})
+    candidates = sorted(candidates_by_symbol.values(), key=lambda x: x.score, reverse=True)[:30]
     semaphore = asyncio.Semaphore(5)
 
-    async def enrich_linear(item):
+    async def enrich_contract(item):
         async with semaphore:
             try:
                 symbol = item.symbol.replace("-", "")
-                candles, book = await asyncio.gather(
-                    bybit_klines(symbol, interval="5", limit=100, category="linear"),
-                    bybit_orderbook(symbol, category="linear"),
-                )
-                enriched = enrich_opportunity(item, candles, book, "bybit")
-                enriched.risk_note = "عقد دائم USDT — " + enriched.risk_note
+                if item.provider == "Binance":
+                    candles, book = await asyncio.gather(
+                        binance_futures_klines(symbol, "5m", 100),
+                        binance_futures_orderbook(symbol),
+                    )
+                    enriched = enrich_opportunity(item, candles, book, "binance")
+                else:
+                    candles, book = await asyncio.gather(
+                        bybit_klines(symbol, interval="5", limit=100, category="linear"),
+                        bybit_orderbook(symbol, category="linear"),
+                    )
+                    enriched = enrich_opportunity(item, candles, book, "bybit")
+                enriched.risk_note = f"عقد دائم USDT — {enriched.risk_note}"
                 return enriched
             except Exception as exc:
                 item.phase = "DATA_INCOMPLETE"
@@ -269,12 +283,12 @@ async def futures_opportunities():
                 item.risk_note = f"تعذر تحليل بيانات العقد: {type(exc).__name__}: {exc}"
                 return item
 
-    results = await asyncio.gather(*(enrich_linear(x) for x in candidates))
+    results = await asyncio.gather(*(enrich_contract(x) for x in candidates))
     results.sort(key=lambda x: x.score, reverse=True)
     return {"mode": "paper", "market": "linear", "count": len(results),
-            "opportunities": [x.model_dump() for x in results],
+            "universe_count": len(candidates), "opportunities": [x.model_dump() for x in results],
             "provider_errors": errors, "live_trading_enabled": False,
-            "analysis_note": "عقود Bybit USDT الدائمة؛ بيانات التحليل لا تنفذ أوامر."}
+            "analysis_note": "عقود USDT الدائمة من Binance USD-M وBybit Linear؛ بيانات التحليل لا تنفذ أوامر."}
 
 
 @app.get("/api/opportunities")
