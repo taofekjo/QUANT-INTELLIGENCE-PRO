@@ -53,3 +53,5 @@
 @media(max-width:1000px){.radarToolGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.radarRoomHead{align-items:flex-start;flex-direction:column;padding:17px}.radarMainGrid{grid-template-columns:1fr}.radarVisual{height:270px}.radarTelemetry{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.radarTelemetry>div{padding:10px 8px}.radarTelemetry b{font-size:18px}.radarTelemetry small{font-size:9px}.radarTelemetry em{font-size:8px}.radarToolGrid{grid-template-columns:1fr 1fr;gap:8px}.radarTool{padding:12px;min-height:190px}.radarTool h3{font-size:12px}.radarTool p{font-size:9px}.radarStatus{font-size:8px}}
 @media(max-width:390px){.radarToolGrid{grid-template-columns:1fr}.radarTelemetry{grid-template-columns:1fr}.radarTelemetry>div{display:grid;grid-template-columns:1fr auto;align-items:center}.radarTelemetry b{grid-row:span 2}}
+
+.radarStatus.degraded{border-color:#7d493f;background:#261512;color:#ffad91}.radarStatus.degraded i{background:#ff795e;box-shadow:0 0 12px #ff795e}.radarStatus.ready{border-color:#3b815a;background:#0c2018;color:#64f6a0}
