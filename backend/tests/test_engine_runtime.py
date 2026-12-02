@@ -100,3 +100,19 @@ class EngineSupervisorTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    async def test_degraded_paired_provider_result_is_not_marked_active(self):
+        async def degraded():
+            return {
+                "status": "DEGRADED",
+                "provider_results": {"Binance": {"status": "ACTIVE"}, "Bybit": {"status": "DEGRADED"}},
+                "policy": "Both Binance and Bybit are required",
+                "live_trading_enabled": False,
+            }
+        supervisor = EngineSupervisor()
+        supervisor.register("paired-tool", "Paired Tool", 300, degraded, scheduled=False)
+        state = await supervisor.run_once("paired-tool")
+        self.assertEqual(state["status"], "DEGRADED")
+        self.assertIn("Both Binance and Bybit are required", state["last_error"])
+        self.assertEqual(state["failure_count"], 1)
