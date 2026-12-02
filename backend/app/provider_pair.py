@@ -5,16 +5,24 @@ from __future__ import annotations
 from typing import Any
 
 
-def _usable(payload: Any) -> tuple[bool, str | None]:
+def _usable(payload: Any, required_provider: str) -> tuple[bool, str | None]:
     if not isinstance(payload, dict):
         return False, "Provider returned a non-object response"
     if payload.get("error"):
         return False, str(payload["error"])
     if payload.get("ready") is False:
         return False, str(payload.get("reason") or "Required market data is not ready")
-    provider_errors = payload.get("provider_errors")
-    if provider_errors:
-        return False, "Provider errors reported: " + str(provider_errors)
+    provider_errors = payload.get("provider_errors") or []
+    relevant_errors = []
+    for item in provider_errors:
+        if not isinstance(item, dict):
+            relevant_errors.append(item)
+            continue
+        source = str(item.get("provider") or item.get("source") or "").lower()
+        if required_provider.lower() in source:
+            relevant_errors.append(item)
+    if relevant_errors:
+        return False, "Required provider error: " + str(relevant_errors)
     if "count" in payload and payload.get("count") == 0:
         return False, "No matching market data returned"
     for key in ("results", "patterns", "signals", "basket"):
@@ -39,7 +47,7 @@ def combine_provider_results(
                 "data": None,
             }
             continue
-        usable, reason = _usable(result)
+        usable, reason = _usable(result, name)
         exchanges[name] = {
             "status": "ACTIVE" if usable else "DEGRADED",
             "error": reason,
