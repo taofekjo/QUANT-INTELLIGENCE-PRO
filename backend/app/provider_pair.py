@@ -12,6 +12,9 @@ def _usable(payload: Any) -> tuple[bool, str | None]:
         return False, str(payload["error"])
     if payload.get("ready") is False:
         return False, str(payload.get("reason") or "Required market data is not ready")
+    provider_errors = payload.get("provider_errors")
+    if provider_errors:
+        return False, "Provider errors reported: " + str(provider_errors)
     if "count" in payload and payload.get("count") == 0:
         return False, "No matching market data returned"
     for key in ("results", "patterns", "signals", "basket"):
