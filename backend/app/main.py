@@ -926,3 +926,57 @@ async def compare_pro_tool_providers(
 _frontend = Path(__file__).resolve().parents[1] / "frontend_dist"
 if _frontend.exists():
     app.mount("/", StaticFiles(directory=str(_frontend), html=True), name="frontend")
+
+
+
+@app.get("/api/engines/independent/catalog")
+async def independent_engine_catalog():
+    return {"count": len(ENGINE_CATALOG), "engines": ENGINE_CATALOG,
+            "input": "OHLCV candles", "mode": "paper", "live_trading_enabled": False}
+
+
+@app.get("/api/engines/independent/run")
+async def run_independent_analysis(
+    symbol: str = Query(default="BTCUSDT", min_length=3, max_length=30),
+    market: Literal["spot", "futures"] = "spot",
+    provider: Literal["bybit", "binance"] = "bybit",
+    engine_id: str | None = Query(default=None, min_length=3, max_length=64),
+):
+    """Run 35 distinct OHLCV calculations on a selected public exchange feed."""
+    symbol = _clean_symbol(symbol).replace("-USDT", "USDT")
+    try:
+        if provider == "bybit":
+            candles = await bybit_klines(
+                symbol, interval="5", limit=200,
+                category="spot" if market == "spot" else "linear",
+            )
+            normalized = technical_snapshot(candles, "bybit")
+        else:
+            candles = (await binance_spot_klines(symbol, "5m", 200)
+                       if market == "spot" else
+                       await binance_futures_klines(symbol, "5m", 200))
+            normalized = technical_snapshot(candles, "binance")
+        if not normalized.get("ready"):
+            raise HTTPException(status_code=503, detail={
+                "provider": provider, "ready": False,
+                "reason": normalized.get("reason", "Insufficient candle data"),
+                "mode": "paper", "live_trading_enabled": False,
+            })
+        results = run_independent_engines(normalized["candles"], engine_id=engine_id)
+        return {
+            "symbol": symbol, "market": market, "provider": provider,
+            "provider_status": "CONNECTED", "engine_count": len(results),
+            "results": results, "as_of_ms": normalized.get("as_of_ms"),
+            "mode": "paper", "live_trading_enabled": False,
+            "warning": "OHLCV-derived analytical indicators only. Funding/OI gates explicitly require separate derivatives feeds; no orders are sent.",
+        }
+    except HTTPException:
+        raise
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Unknown independent engine: {exc.args[0]}")
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail={
+            "provider": provider, "status": "DEGRADED",
+            "error": f"{type(exc).__name__}: {exc}",
+            "mode": "paper", "live_trading_enabled": False,
+        })
