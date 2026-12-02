@@ -91,6 +91,10 @@ async def start_public_liquidation_stream():
     # Manual analysis tools run only on demand.
     for tool in PRO_TOOL_CATALOG:
         tool_id = tool["tool_id"]
+        # Startup may run after a runner was registered by another startup hook.
+        # Keep the first registered implementation and avoid aborting the whole app.
+        if tool_id in {item["engine_id"] for item in supervisor.snapshot()["engines"]}:
+            continue
         if tool_id == "futures-radar":
             continue  # already registered above with the scheduled futures scanner
         supervisor.register(
