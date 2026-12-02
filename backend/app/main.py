@@ -142,17 +142,27 @@ async def start_public_liquidation_stream():
         rows = await bybit_tickers()
         return {"count": len(rows), "provider": "Bybit Spot"}
 
+    async def run_market_binance():
+        rows = await binance_spot_tickers()
+        return {"count": len(rows), "provider": "Binance Spot"}
+
     async def run_market_okx():
         rows = await okx_tickers()
         return {"count": len(rows), "provider": "OKX Spot"}
 
     supervisor.register("liquidations", "رادار التصفية", 300, run_liquidations_engine, scheduled=False)
     supervisor.register("market_bybit", "Bybit Spot Market Data", 300, run_market_bybit, scheduled=False)
+    supervisor.register("market_binance", "Binance Spot Market Data", 300, run_market_binance, scheduled=False)
     supervisor.register("market_okx", "OKX Spot Market Data", 300, run_market_okx, scheduled=False)
 
     async def run_candles_orderbook():
-        candles, book = await asyncio.gather(bybit_klines("BTCUSDT", "5", 80), bybit_orderbook("BTCUSDT"))
-        return {"symbol": "BTCUSDT", "candles_count": len(candles), "bid_levels": len(book.get("b", [])), "ask_levels": len(book.get("a", []))}
+        try:
+            candles, book = await asyncio.gather(bybit_klines("BTCUSDT", "5", 80), bybit_orderbook("BTCUSDT"))
+            source = "Bybit"
+        except Exception:
+            candles, book = await asyncio.gather(binance_spot_klines("BTCUSDT", "5m", 80), binance_spot_orderbook("BTCUSDT"))
+            source = "Binance"
+        return {"symbol": "BTCUSDT", "provider": source, "candles_count": len(candles), "bid_levels": len(book.get("b", [])), "ask_levels": len(book.get("a", []))}
 
     async def run_paper_risk():
         return {"summary": paper_summary(), "mode": "paper", "live_trading_enabled": False}
