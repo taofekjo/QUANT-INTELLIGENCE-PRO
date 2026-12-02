@@ -39,7 +39,8 @@ def test_provider_error_list_degrades_even_when_partial_results_exist():
         ],
     )
     assert result["status"] == "DEGRADED"
-    assert result["provider_results"]["Binance"]["status"] == "DEGRADED"
+    assert result["provider_results"]["Bybit"]["status"] == "DEGRADED"
+    assert result["provider_results"]["Binance"]["status"] == "ACTIVE"
 
 
 def test_non_primary_provider_error_does_not_fail_primary_exchange():
