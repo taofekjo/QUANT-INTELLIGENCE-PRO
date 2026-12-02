@@ -77,3 +77,10 @@ The preview UI exposes shortcuts that reuse existing, testable QUANT INTELLIGENC
 The private RK/RK1/RK2 algorithms and the exact Spot Lag Radar methodology were not observable from the supplied public pages, so no implementation is claimed for them. The cross-exchange basis calculation is available inside the 156-configuration analysis API.
 
 The current 156 catalogue is 12 calculation families x 13 lookback windows, not 156 independent algorithms. The Engine Center labels this accurately. Paper Trading remains enforced; live trading is disabled.
+
+## تكامل أدوات التحليل المزدوج
+- أدوات واجهة التحليل المستوحاة من الوظائف العامة في Wajeh تستخدم endpoint: `/api/pro-tools/{tool_id}/compare`.
+- ينفذ الخادم الأداة مرتين بصورة مستقلة: مرة ببيانات Binance ومرة ببيانات Bybit.
+- تظهر نتيجة كل مزود منفصلة، ولا تكون الحالة الإجمالية `ACTIVE` إلا إذا أعاد المصدران بيانات قابلة للاستخدام؛ فشل أحدهما يجعل النتيجة `DEGRADED`.
+- هذا التكامل لا يدعي نسخ خوارزميات Wajeh الداخلية؛ هو تنفيذ محلي للوظائف العامة التي أمكن استنتاجها من أسماء الأدوات وصفحاتها المتاحة.
+- لا تزال بعض الأدوات تقريبية أو محدودة بالنطاق الموثق، ويجب عدم اعتبارها تنبؤاً مضموناً أو كشفاً للأوامر المخفية.
