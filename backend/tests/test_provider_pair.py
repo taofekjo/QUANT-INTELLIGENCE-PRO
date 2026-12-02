@@ -40,3 +40,33 @@ def test_provider_error_list_degrades_even_when_partial_results_exist():
     )
     assert result["status"] == "DEGRADED"
     assert result["provider_results"]["Binance"]["status"] == "DEGRADED"
+
+
+def test_non_primary_provider_error_does_not_fail_primary_exchange():
+    result = combine_provider_results(
+        "volume-scanner", "BTCUSDT", ("Binance", "Bybit"),
+        [
+            {"count": 3, "results": [{"symbol": "BTCUSDT"}],
+             "provider_errors": [{"provider": "OKX", "error": "timeout"}]},
+            {"count": 2, "results": [{"symbol": "ETHUSDT"}],
+             "provider_errors": [{"provider": "OKX", "error": "timeout"}]},
+        ],
+    )
+    assert result["status"] == "ACTIVE"
+    assert result["provider_results"]["Binance"]["status"] == "ACTIVE"
+    assert result["provider_results"]["Bybit"]["status"] == "ACTIVE"
+
+
+def test_binance_error_only_degrades_binance_side():
+    result = combine_provider_results(
+        "vip-filter", "BTCUSDT", ("Binance", "Bybit"),
+        [
+            {"count": 0, "results": [],
+             "provider_errors": [{"provider": "Binance", "error": "timeout"}]},
+            {"count": 2, "results": [{"symbol": "BTCUSDT"}],
+             "provider_errors": [{"provider": "Binance", "error": "timeout"}]},
+        ],
+    )
+    assert result["status"] == "DEGRADED"
+    assert result["provider_results"]["Binance"]["status"] == "DEGRADED"
+    assert result["provider_results"]["Bybit"]["status"] == "ACTIVE"
