@@ -27,3 +27,16 @@ def test_empty_market_result_is_not_marked_active():
         [{"count": 0, "results": []}, {"count": 2, "results": [{"symbol": "BTCUSDT"}]}],
     )
     assert result["status"] == "DEGRADED"
+
+
+def test_provider_error_list_degrades_even_when_partial_results_exist():
+    result = combine_provider_results(
+        "market-filter", "BTCUSDT", ("Binance", "Bybit"),
+        [
+            {"count": 4, "results": [{"symbol": "BTCUSDT"}],
+             "provider_errors": [{"provider": "Bybit", "error": "timeout"}]},
+            {"count": 3, "results": [{"symbol": "BTCUSDT"}]},
+        ],
+    )
+    assert result["status"] == "DEGRADED"
+    assert result["provider_results"]["Binance"]["status"] == "DEGRADED"
