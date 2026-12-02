@@ -290,16 +290,16 @@ async def run_analysis_156(
     symbol = _clean_symbol(symbol).replace("-USDT", "USDT")
     if market == "spot":
         requests = await asyncio.gather(
-            bybit_klines(symbol, interval="5", limit=120, category="spot"),
-            binance_spot_klines(symbol, "5m", 120),
+            bybit_klines(symbol, interval="5", limit=200, category="spot"),
+            binance_spot_klines(symbol, "5m", 200),
             bybit_orderbook(symbol, category="spot"),
             binance_spot_orderbook(symbol),
             return_exceptions=True,
         )
     else:
         requests = await asyncio.gather(
-            bybit_klines(symbol, interval="5", limit=120, category="linear"),
-            binance_futures_klines(symbol, "5m", 120),
+            bybit_klines(symbol, interval="5", limit=200, category="linear"),
+            binance_futures_klines(symbol, "5m", 200),
             bybit_orderbook(symbol, category="linear"),
             binance_futures_orderbook(symbol),
             return_exceptions=True,
