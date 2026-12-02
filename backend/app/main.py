@@ -20,6 +20,7 @@ from .scanner import scan_bybit, scan_okx, enrich_opportunity
 from .binance_provider import (spot_tickers as binance_spot_tickers, spot_klines as binance_spot_klines, spot_orderbook as binance_spot_orderbook, futures_tickers as binance_futures_tickers, futures_klines as binance_futures_klines, futures_orderbook as binance_futures_orderbook, futures_open_interest as binance_futures_open_interest, futures_funding_rate as binance_futures_funding_rate)
 from .engines import engine_registry
 from .analysis_engines_156 import run_156_engines, ENGINE_156_CATALOG
+from .independent_engines import ENGINE_CATALOG, run_independent_engines
 from .engine_runtime import supervisor
 from .pro_tools import (
     PRO_TOOL_CATALOG, technical_snapshot, market_overview,
@@ -579,6 +580,55 @@ async def _chart_snapshot(symbol: str, provider: str, interval: str = "5", limit
     snapshot["symbol"] = symbol
     snapshot["timeframe"] = interval
     return snapshot
+
+@app.get("/api/independent-engines")
+async def independent_engines_catalog():
+    """List the 35 distinct OHLCV engines; catalog presence is not a live health claim."""
+    return {
+        "count": len(ENGINE_CATALOG), "engines": ENGINE_CATALOG,
+        "mode": "paper", "live_trading_enabled": False,
+        "note": "Funding and open-interest engines explicitly report DATA_REQUIRED until those feeds are supplied.",
+    }
+
+
+@app.get("/api/independent-engines/run")
+async def run_independent_engine_set(
+    symbol: str = Query(default="BTCUSDT", min_length=3, max_length=30),
+    provider: Literal["Bybit", "Binance", "OKX"] = "Bybit",
+    timeframe: Literal["1", "5", "15", "30", "60", "240", "D"] = "5",
+    engine_id: str | None = Query(default=None),
+):
+    """Execute distinct algorithms against a bounded live OHLCV snapshot."""
+    symbol = _clean_symbol(symbol)
+    valid_ids = {item["engine_id"] for item in ENGINE_CATALOG}
+    if engine_id and engine_id not in valid_ids:
+        raise HTTPException(status_code=404, detail="Independent engine not found")
+    snapshot = await _chart_snapshot(symbol, provider, timeframe, 120)
+    if not snapshot.get("ready"):
+        return {
+            "ready": False, "symbol": symbol, "provider": provider,
+            "timeframe": timeframe, "reason": snapshot.get("reason", "Insufficient market data"),
+            "mode": "paper", "live_trading_enabled": False,
+        }
+    try:
+        results = run_independent_engines(snapshot.get("candles", []), engine_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Independent engine not found")
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid candle payload: {exc}")
+    ready_count = sum(item["status"] != "NOT_READY" for item in results)
+    return {
+        "ready": True, "symbol": symbol, "provider": provider, "timeframe": timeframe,
+        "candle_count": len(snapshot.get("candles", [])),
+        "engine_count": len(results), "ready_count": ready_count,
+        "results": results, "mode": "paper", "live_trading_enabled": False,
+        "limitations": [
+            "OHLCV proxies do not reveal true aggressor order flow or resting liquidity.",
+            "Funding and open-interest engines remain DATA_REQUIRED without dedicated derivatives feeds.",
+            "Signals are analytical observations, not trade instructions.",
+        ],
+    }
+
 
 @app.get("/api/pro-tools/{tool_id}")
 async def run_pro_tool(
