@@ -70,3 +70,30 @@ def test_binance_error_only_degrades_binance_side():
     assert result["status"] == "DEGRADED"
     assert result["provider_results"]["Binance"]["status"] == "DEGRADED"
     assert result["provider_results"]["Bybit"]["status"] == "ACTIVE"
+
+
+def test_optional_provider_errors_do_not_break_binance_bybit_primary_pair():
+    from app.provider_pair import combine_provider_results
+    result = combine_provider_results(
+        "market-filter", "BTCUSDT", ("Binance", "Bybit"),
+        [
+            {"count": 2, "results": [{"symbol": "BTCUSDT"}],
+             "provider_errors": [{"provider": "OKX", "error": "optional source unavailable"}]},
+            {"count": 2, "results": [{"symbol": "BTCUSDT"}],
+             "provider_errors": [{"provider": "OKX", "error": "optional source unavailable"}]},
+        ],
+    )
+    assert result["status"] == "ACTIVE"
+
+
+def test_required_provider_error_still_degrades_its_result():
+    result = combine_provider_results(
+        "market-filter", "BTCUSDT", ("Binance", "Bybit"),
+        [
+            {"count": 2, "results": [{"symbol": "BTCUSDT"}],
+             "provider_errors": [{"provider": "Binance", "error": "timeout"}]},
+            {"count": 2, "results": [{"symbol": "BTCUSDT"}]},
+        ],
+    )
+    assert result["status"] == "DEGRADED"
+    assert result["provider_results"]["Binance"]["status"] == "DEGRADED"
