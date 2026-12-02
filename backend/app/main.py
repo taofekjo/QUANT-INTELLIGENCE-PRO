@@ -35,7 +35,7 @@ from .telegram_alerts import get_settings, save_settings, test_telegram, notify_
 app = FastAPI(title=settings.app_name, version="0.3.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "https://quant-intelligence-video-replica.onrender.com"],
     allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
 )
 initialize_paper_store()
