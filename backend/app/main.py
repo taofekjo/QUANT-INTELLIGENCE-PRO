@@ -20,6 +20,7 @@ from .scanner import scan_bybit, scan_okx, enrich_opportunity
 from .binance_provider import (spot_tickers as binance_spot_tickers, spot_klines as binance_spot_klines, spot_orderbook as binance_spot_orderbook, futures_tickers as binance_futures_tickers, futures_klines as binance_futures_klines, futures_orderbook as binance_futures_orderbook, futures_open_interest as binance_futures_open_interest, futures_funding_rate as binance_futures_funding_rate)
 from .engines import engine_registry
 from .analysis_engines_156 import run_156_engines, ENGINE_156_CATALOG
+from .engine_pack_35 import run_engine_pack, ENGINE_CATALOG
 from .engine_runtime import supervisor
 from .pro_tools import (
     PRO_TOOL_CATALOG, technical_snapshot, market_overview,
@@ -415,6 +416,34 @@ async def telegram_test():
 async def engines(force: bool = Query(default=False)):
     """Return live source probes; force=true bypasses the short readiness cache."""
     return await engine_registry(force=force)
+
+@app.get("/api/analysis-engines-35")
+async def analysis_engines_35(
+    symbol: str = Query(default="BTCUSDT", min_length=3, max_length=30),
+    provider: Literal["Bybit", "Binance", "OKX"] = "Bybit",
+    interval: Literal["1", "5", "15", "60", "240", "D"] = "5",
+):
+    """Run 35 independent read-only calculations on a fresh exchange candle snapshot."""
+    symbol = _clean_symbol(symbol)
+    snapshot = await _chart_snapshot(symbol, provider, interval, 120)
+    if not snapshot.get("ready"):
+        return {"symbol": symbol, "provider": provider, "ready": False,
+                "reason": snapshot.get("reason", "Insufficient candle data"),
+                "mode": "paper", "live_trading_enabled": False}
+    book = None
+    try:
+        if provider == "Bybit":
+            book = await bybit_orderbook(symbol.replace("-", ""))
+        elif provider == "Binance":
+            book = await binance_spot_orderbook(symbol.replace("-", ""))
+        else:
+            book = await okx_orderbook(_okx_inst_id(symbol))
+    except Exception:
+        book = None
+    payload = run_engine_pack(snapshot.get("candles") or [], book)
+    return {"symbol": symbol, "provider": provider, "timeframe": interval,
+            "ready": True, "last_price": snapshot.get("last_price"),
+            **payload, "mode": "paper", "live_trading_enabled": False}
 
 @app.get("/api/pro-tools")
 async def pro_tools_catalog():
