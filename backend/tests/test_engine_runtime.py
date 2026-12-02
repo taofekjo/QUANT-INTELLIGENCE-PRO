@@ -98,10 +98,6 @@ class EngineSupervisorTests(unittest.IsolatedAsyncioTestCase):
         await first
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     async def test_degraded_paired_provider_result_is_not_marked_active(self):
         async def degraded():
             return {
@@ -116,3 +112,7 @@ if __name__ == "__main__":
         self.assertEqual(state["status"], "DEGRADED")
         self.assertIn("Both Binance and Bybit are required", state["last_error"])
         self.assertEqual(state["failure_count"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
