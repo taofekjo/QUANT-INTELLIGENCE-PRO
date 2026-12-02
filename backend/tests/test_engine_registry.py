@@ -12,11 +12,15 @@ def test_original_engine_ids_and_pro_tools_are_preserved(monkeypatch):
 
     for name in (
         "bybit_tickers", "okx_tickers", "bybit_klines", "okx_candles",
+        "binance_spot_tickers", "binance_spot_klines", "binance_futures_tickers",
+        "binance_futures_klines", "binance_futures_open_interest", "binance_futures_funding_rate",
         "bybit_linear_tickers", "bybit_open_interest", "bybit_funding_history",
         "okx_swap_tickers", "okx_open_interest", "okx_funding_rate",
     ):
         monkeypatch.setattr(engines, name, rows)
     monkeypatch.setattr(engines, "bybit_orderbook", book)
+    monkeypatch.setattr(engines, "binance_spot_orderbook", book)
+    monkeypatch.setattr(engines, "binance_futures_orderbook", book)
     monkeypatch.setattr(engines, "okx_orderbook", book)
     monkeypatch.setattr(
         engines.collector,
@@ -30,7 +34,7 @@ def test_original_engine_ids_and_pro_tools_are_preserved(monkeypatch):
 
     # Original nine engine identifiers from the initial repository registry.
     assert {
-        "market_bybit", "market_okx", "candles_orderbook", "pre_breakout",
+        "market_bybit", "market_binance", "market_okx", "candles_orderbook", "pre_breakout",
         "derivatives", "liquidations", "news", "mt5", "paper_risk",
     }.issubset(ids)
     # The professional tools added later remain present as independent entries.
