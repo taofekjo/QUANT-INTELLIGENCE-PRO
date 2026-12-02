@@ -1,6 +1,6 @@
-"""156 distinct, deterministic analysis engines using only Binance and Bybit public data.
+"""156 deterministic analysis configurations using Binance and Bybit public data.
 
-Each engine is a separate family/lookback combination with its own calculation.
+The catalogue currently comprises 12 calculation families, each parameterized across 13 lookback windows.
 No engine places orders. Missing required provider data yields DEGRADED, never a fabricated score.
 """
 from __future__ import annotations
