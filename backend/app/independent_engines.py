@@ -9,7 +9,7 @@ from math import sqrt
 from statistics import mean, pstdev
 
 ENGINE_CATALOG = [
-    {"engine_id":"trend_strength","name":"Trend Strength","group":"trend","min_candles":30},
+    {"engine_id":"trend_strength","name":"Trend Strength","group":"trend","min_candles":60},
     {"engine_id":"ema_alignment","name":"EMA Alignment","group":"trend","min_candles":55},
     {"engine_id":"slope_acceleration","name":"Slope Acceleration","group":"trend","min_candles":40},
     {"engine_id":"adx_proxy","name":"Directional Strength","group":"trend","min_candles":30},
@@ -105,7 +105,7 @@ def _supertrend_proxy(r):
     a=_atr(r,14); mid=(r[-1]["high"]+r[-1]["low"])/2; band=mid-3*a; c=r[-1]["close"]
     return _result("BULLISH" if c>mid else "BEARISH",70 if c>mid else 30,{"atr14":a,"midpoint":mid,"lower_band_proxy":band,"close":c},"ATR-based trend context; simplified band, not canonical Supertrend.")
 def _rsi_divergence(r):
-    x=[z["close"] for z in r]; old=_rsi(x[-28:-14]); new=_rsi(x[-14:])
+    x=[z["close"] for z in r]; old=_rsi(x[-29:-14]); new=_rsi(x[-14:])
     price=(x[-1]/x[-15]-1)*100; div=price<-.5 and new>old+4 or price>.5 and new<old-4
     return _result("DIVERGENCE_CANDIDATE" if div else "NO_DIVERGENCE",75 if div else 30,{"rsi_prior":old,"rsi_recent":new,"price_change_pct":price},"Momentum divergence candidate over two adjacent windows.")
 def _macd_impulse(r):
@@ -181,7 +181,9 @@ def _liquidity_sweep_proxy(r):
 def _spreadless_depth_proxy(r):
     x=r[-20:]; ranges=[(z["high"]-z["low"])/max(z["close"],1e-12)*100 for z in x]; vols=[z["volume"] for z in x]
     efficiency=sum(ranges)/max(sum(vols),1e-12)
-    return _result("THIN_RANGE_LIQUIDITY_PROXY" if efficiency>mean(ranges)/max(mean(vols),1e-12)*1.5 else "NORMAL",min(100,efficiency*1e5),{"range_per_volume":efficiency},"Range per volume proxy only; does not replace order-book depth.")
+    baseline=mean(ranges[:-1])/max(mean(vols[:-1]),1e-12)
+    relative=efficiency/max(baseline,1e-12)
+    return _result("THIN_RANGE_LIQUIDITY_PROXY" if relative>1.5 else "NORMAL",min(100,relative*35),{"range_per_volume":efficiency,"relative_range_per_volume":relative},"Range per volume proxy only; does not replace order-book depth.")
 def _funding_context_placeholder(r):
     return _result("DATA_REQUIRED",0,{"required_provider_field":"funding_rate","available":False},"Requires a derivatives funding-rate feed; OHLCV alone cannot infer funding.")
 def _oi_price_context_placeholder(r):
