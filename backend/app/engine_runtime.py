@@ -108,7 +108,8 @@ class EngineSupervisor:
         summary = {
             key: result[key] for key in (
                 "mode", "market", "count", "universe_count", "analyzed_count",
-                "symbols_checked", "successful_symbols", "provider_errors", "telegram"
+                "symbols_checked", "successful_symbols", "provider_errors", "telegram",
+                "providers", "provider_count", "engine_id", "ready", "reason"
             ) if key in result
         }
         rows = result.get("opportunities")

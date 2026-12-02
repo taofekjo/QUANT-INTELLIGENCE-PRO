@@ -82,19 +82,19 @@ async def engine_registry(force: bool = False):
     def any_ok(*keys):
         return any(checks[key]["ok"] for key in keys)
 
-    spot = any_ok("bybit_spot", "binance_spot", "okx_spot")
-    candles = any_ok("bybit_5m", "binance_5m", "okx_5m")
-    minute = any_ok("bybit_1m", "binance_1m", "okx_1m")
-    depth = any_ok("bybit_book", "binance_book", "okx_book")
+    # Primary analysis engines require fresh data from BOTH exchanges.
+    # OKX remains diagnostic/auxiliary only and cannot mask a missing primary.
+    spot = checks["bybit_spot"]["ok"] and checks["binance_spot"]["ok"]
+    candles = checks["bybit_5m"]["ok"] and checks["binance_5m"]["ok"]
+    minute = checks["bybit_1m"]["ok"] and checks["binance_1m"]["ok"]
+    depth = checks["bybit_book"]["ok"] and checks["binance_book"]["ok"]
     bybit_mtf = all(checks[f"bybit_{tf}"]["ok"] for tf in ("5m", "15m", "1h", "4h"))
-    okx_mtf = all(checks[f"okx_{tf}"]["ok"] for tf in ("5m", "15m", "1h", "4h"))
     binance_mtf = all(checks[f"binance_{tf}"]["ok"] for tf in ("5m", "15m", "1h", "4h"))
-    mtf = bybit_mtf or binance_mtf or okx_mtf
+    mtf = bybit_mtf and binance_mtf
     bybit_derivatives = all(checks[key]["ok"] for key in ("linear", "open_interest", "funding"))
-    okx_derivatives = all(checks[key]["ok"] for key in ("okx_swaps", "okx_open_interest", "okx_funding"))
     binance_derivatives = all(checks[key]["ok"] for key in ("binance_linear", "binance_open_interest", "binance_funding"))
-    derivatives = bybit_derivatives or binance_derivatives or okx_derivatives
-    derivatives_provider = "Bybit Linear" if bybit_derivatives else "Binance USD-M" if binance_derivatives else "OKX SWAP" if okx_derivatives else "Binance / Bybit"
+    derivatives = bybit_derivatives and binance_derivatives
+    derivatives_provider = "Bybit Linear + Binance USD-M" if derivatives else "Both required: Bybit Linear + Binance USD-M"
 
     def state(engine_id, name, ok, reason, provider=None, disabled=False, error_keys=()):
         errors = [checks[key]["error"] for key in error_keys if checks[key]["error"]]
