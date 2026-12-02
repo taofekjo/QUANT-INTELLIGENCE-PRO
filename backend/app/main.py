@@ -342,8 +342,8 @@ async def run_analysis_156(
                         except (TypeError, ValueError):
                             pass
             return None
-        data["bybit_oi_change"] = first_numeric(oi_bybit, ("openInterest", "open_interest"))
-        data["binance_oi_change"] = first_numeric(oi_binance, ("openInterest",))
+        data["bybit_oi_level"] = first_numeric(oi_bybit, ("openInterest", "open_interest"))
+        data["binance_oi_level"] = first_numeric(oi_binance, ("openInterest",))
         data["bybit_funding"] = first_numeric(funding_bybit, ("fundingRate",))
         data["binance_funding"] = first_numeric(funding_binance, ("fundingRate",))
         for name, value in (("bybit_oi", oi_bybit), ("bybit_funding", funding_bybit),
