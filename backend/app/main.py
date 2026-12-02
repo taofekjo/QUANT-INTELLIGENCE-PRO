@@ -148,19 +148,38 @@ async def start_public_liquidation_stream():
         if tool_id in {"derivatives", "liquidations"}:
             continue  # dedicated runners with provider-specific readiness checks are registered below
         async def run_catalog_tool(tool_id=tool_id):
-            try:
-                result = await run_pro_tool(tool_id, "BTCUSDT", "Bybit")
-                if isinstance(result, dict) and result.get("ready") is False:
-                    return await run_pro_tool(tool_id, "BTCUSDT", "Binance")
-                return result
-            except Exception as primary_error:
+            # Every analysis engine must consume BOTH primary exchanges. A healthy
+            # fallback is not sufficient: the engine remains degraded if either
+            # provider fails, so the UI cannot misreport a single-source run.
+            async def run_provider(provider):
                 try:
-                    return await run_pro_tool(tool_id, "BTCUSDT", "Binance")
-                except Exception as fallback_error:
-                    raise RuntimeError(
-                        f"Bybit failed ({type(primary_error).__name__}: {primary_error}); "
-                        f"Binance fallback failed ({type(fallback_error).__name__}: {fallback_error})"
-                    )
+                    result = await run_pro_tool(tool_id, "BTCUSDT", provider)
+                    if not isinstance(result, dict):
+                        raise RuntimeError("Engine returned no structured result")
+                    if result.get("ready") is False:
+                        raise RuntimeError(str(result.get("reason") or "Insufficient market data"))
+                    return {"status": "OK", "result": result}
+                except Exception as exc:
+                    return {"status": "ERROR", "error": f"{type(exc).__name__}: {exc}"}
+
+            bybit_result, binance_result = await asyncio.gather(
+                run_provider("Bybit"), run_provider("Binance")
+            )
+            providers = {"Bybit": bybit_result, "Binance": binance_result}
+            failures = [name for name, value in providers.items() if value["status"] != "OK"]
+            if failures:
+                details = "; ".join(
+                    f"{name}: {providers[name].get('error', 'not ready')}" for name in failures
+                )
+                return {
+                    "ready": False, "reason": f"Both exchanges are required; failed: {details}",
+                    "engine_id": tool_id, "providers": providers,
+                    "mode": "paper", "live_trading_enabled": False,
+                }
+            return {
+                "ready": True, "engine_id": tool_id, "providers": providers,
+                "provider_count": 2, "mode": "paper", "live_trading_enabled": False,
+            }
         supervisor.register(tool_id, tool["name"], 300, run_catalog_tool, scheduled=False)
 
     async def run_liquidations_engine():
