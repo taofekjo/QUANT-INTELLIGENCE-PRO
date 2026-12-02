@@ -143,7 +143,10 @@ async def start_public_liquidation_stream():
     for tool in PRO_TOOL_CATALOG:
         tool_id = tool["tool_id"]
         # Skip IDs already registered by another startup hook.
-        if tool_id in {item["engine_id"] for item in supervisor.snapshot()["engines"]}:
+        registered = getattr(supervisor, "_runners", None)
+        if registered is None:
+            registered = getattr(supervisor, "engines", {})
+        if tool_id in registered:
             continue
         if tool_id == "futures-radar":
             continue  # already registered above as a scheduled runner
