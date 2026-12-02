@@ -33,9 +33,9 @@ def test_provider_error_list_degrades_even_when_partial_results_exist():
     result = combine_provider_results(
         "market-filter", "BTCUSDT", ("Binance", "Bybit"),
         [
-            {"count": 4, "results": [{"symbol": "BTCUSDT"}],
+            {"count": 4, "results": [{"symbol": "BTCUSDT"}]},
+            {"count": 3, "results": [{"symbol": "BTCUSDT"}],
              "provider_errors": [{"provider": "Bybit", "error": "timeout"}]},
-            {"count": 3, "results": [{"symbol": "BTCUSDT"}]},
         ],
     )
     assert result["status"] == "DEGRADED"
