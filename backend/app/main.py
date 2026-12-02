@@ -620,10 +620,13 @@ async def derivatives_snapshot(symbol: str):
     clean_bybit = symbol.replace("-", "")
     tasks = await asyncio.gather(
         bybit_linear_tickers(), bybit_open_interest(clean_bybit), bybit_funding_history(clean_bybit),
+        binance_futures_tickers(), binance_futures_open_interest(clean_bybit), binance_futures_funding_rate(clean_bybit),
         okx_swap_tickers(), okx_open_interest(inst_id), okx_funding_rate(inst_id),
         return_exceptions=True,
     )
-    names = ("bybit_tickers", "bybit_open_interest", "bybit_funding", "okx_tickers", "okx_open_interest", "okx_funding")
+    names = ("bybit_tickers", "bybit_open_interest", "bybit_funding",
+             "binance_tickers", "binance_open_interest", "binance_funding",
+             "okx_tickers", "okx_open_interest", "okx_funding")
     data, errors = {}, []
     for name, value in zip(names, tasks):
         if isinstance(value, Exception):
@@ -631,6 +634,7 @@ async def derivatives_snapshot(symbol: str):
         else:
             data[name] = value
     bybit_ticker = next((x for x in data.get("bybit_tickers", []) if x.get("symbol") == clean_bybit), None)
+    binance_ticker = next((x for x in data.get("binance_tickers", []) if x.get("symbol") == clean_bybit), None)
     okx_ticker = next((x for x in data.get("okx_tickers", []) if x.get("instId") == inst_id), None)
     return {
         "symbol": symbol, "mode": "paper", "live_trading_enabled": False,
@@ -639,6 +643,11 @@ async def derivatives_snapshot(symbol: str):
                 "ticker": bybit_ticker,
                 "open_interest": data.get("bybit_open_interest", []),
                 "funding_history": data.get("bybit_funding", []),
+            },
+            "Binance USD-M": {
+                "ticker": binance_ticker,
+                "open_interest": data.get("binance_open_interest"),
+                "funding_history": data.get("binance_funding", []),
             },
             "OKX": {
                 "ticker": okx_ticker,
