@@ -74,10 +74,11 @@ function App(){
  async function runIndependentEngines(){
   setIndependentBusy(true);setIndependentSummary(null);
   try{
-   const result=await request('/api/independent-engines/run?symbol='+encodeURIComponent(symbol.trim().toUpperCase())+'&provider='+provider+'&timeframe=5');
-   if(!Array.isArray(result.results))throw new Error(result.reason||'لم تصل نتائج المحركات');
+   const source=provider.toLowerCase();
+   const result=await request('/api/engines/independent/run?symbol='+encodeURIComponent(symbol.trim().toUpperCase())+'&provider='+source+'&market='+engine156Market);
+   if(!Array.isArray(result.results))throw new Error(result.detail||result.reason||'لم تصل نتائج المحركات');
    setIndependentRows(result.results);
-   setIndependentSummary({engine_count:result.engine_count,ready_count:result.ready_count,candle_count:result.candle_count,provider:result.provider,mode:result.mode,live_trading_enabled:result.live_trading_enabled,limitations:result.limitations||[]});
+   setIndependentSummary({engine_count:result.engine_count,ready_count:result.results.filter((x:any)=>!['NOT_READY','DATA_REQUIRED'].includes(x.status)).length,candle_count:result.results[0]?.metrics?.available_candles||'—',provider:result.provider,mode:result.mode,live_trading_enabled:result.live_trading_enabled,limitations:[result.warning]});
    notify('اكتمل تشغيل المحركات المستقلة؛ راجع نتائج كل محرك وحالة جاهزيته.');
   }catch(e){setIndependentRows([]);notify('تعذر تشغيل المحركات المستقلة: '+String(e))}
   finally{setIndependentBusy(false)}
@@ -125,7 +126,7 @@ function App(){
  </section>
  <section className="panel engine156Panel">
   <div className="panelTitle"><div><h2>35 محرك تحليل مستقل</h2><small>خوارزميات منفصلة على بيانات OHLCV؛ المحرك لا يُعلن جاهزاً عند نقص الشموع أو البيانات</small></div><span className="liveTag">35 DISTINCT</span></div>
-  <div className="toolBar"><label>الرمز<input value={symbol} onChange={e=>setSymbol(e.target.value.toUpperCase())}/></label><label>المصدر<select value={provider} onChange={e=>setProvider(e.target.value as 'Bybit'|'Binance'|'OKX')}><option>Binance</option><option>Bybit</option><option>OKX</option></select></label><button className="primary" onClick={runIndependentEngines} disabled={independentBusy}>{independentBusy?'جارٍ تشغيل 35 محركاً…':'تشغيل 35 محركاً'}</button></div>
+  <div className="toolBar"><label>الرمز<input value={symbol} onChange={e=>setSymbol(e.target.value.toUpperCase())}/></label><label>المصدر<select value={provider} onChange={e=>setProvider(e.target.value as 'Bybit'|'Binance'|'OKX')}><option>Binance</option><option>Bybit</option></select></label><label>السوق<select value={engine156Market} onChange={e=>setEngine156Market(e.target.value as 'spot'|'futures')}><option value="spot">Spot</option><option value="futures">Futures</option></select></label><button className="primary" onClick={runIndependentEngines} disabled={independentBusy}>{independentBusy?'جارٍ تشغيل 35 محركاً…':'تشغيل 35 محركاً'}</button></div>
   {independentSummary&&<><div className="engineSummary"><article><small>المحركات المنفذة</small><b>{independentSummary.engine_count}</b></article><article><small>جاهزة بالبيانات</small><b>{independentSummary.ready_count}</b></article><article><small>الشموع</small><b>{independentSummary.candle_count}</b></article><article><small>التداول</small><b>{independentSummary.mode==='paper'&&independentSummary.live_trading_enabled===false?'PAPER ONLY':'غير مؤكد'}</b></article></div>
    {(independentSummary.limitations||[]).map((x:string)=><p className="tgHint" key={x}>{x}</p>)}</>}
   {independentRows.length>0&&<div className="engine156Results">{independentRows.map((r:any)=><article className="engineControlCard" key={r.engine_id}><div className="engineControlHead"><div><b>{r.name}</b><small>{r.engine_id} · {r.group}</small></div><span className={r.status==='NOT_READY'||r.status==='DATA_REQUIRED'?'degraded':'good'}>{r.status}</span></div><div className="engineExecution"><span>الدرجة: {fmt(r.score)}/100</span><span>القياسات: {Object.entries(r.metrics||{}).slice(0,4).map(([k,v])=>k+': '+String(v)).join(' · ')}</span></div><small>{r.explanation}</small></article>)}</div>}
