@@ -70,3 +70,54 @@ def test_market_overview_counts_breadth_and_ranks_tickers():
     assert result["decliners"] == 1
     assert result["unchanged"] == 1
     assert result["top_volume"][0]["symbol"] == "ETHUSDT"
+
+
+from app.independent_engines import ENGINE_CATALOG, run_independent_engines
+
+
+def make_ohlcv(count=100, trend=0.12):
+    rows = []
+    price = 100.0
+    for i in range(count):
+        old = price
+        price += trend + (0.08 if i % 7 == 0 else -0.02)
+        rows.append({
+            "open": old, "high": max(old, price) + 0.25,
+            "low": min(old, price) - 0.25, "close": price,
+            "volume": 1000 + (500 if i == count - 1 else i * 3),
+        })
+    return rows
+
+
+def test_independent_engine_catalog_has_35_unique_runners():
+    assert len(ENGINE_CATALOG) == 35
+    assert len({x["engine_id"] for x in ENGINE_CATALOG}) == 35
+    results = run_independent_engines(make_ohlcv())
+    assert len(results) == 35
+    assert len({x["engine_id"] for x in results}) == 35
+    assert all("status" in x and "score" in x and "metrics" in x for x in results)
+
+
+def test_independent_engine_can_run_one_engine_and_unknown_id_fails():
+    result = run_independent_engines(make_ohlcv(), "relative_volume")
+    assert len(result) == 1
+    assert result[0]["engine_id"] == "relative_volume"
+    import pytest
+    with pytest.raises(KeyError):
+        run_independent_engines(make_ohlcv(), "not-real")
+
+
+def test_derivatives_context_gates_do_not_fabricate_ohlcv_data():
+    results = {x["engine_id"]: x for x in run_independent_engines(make_ohlcv())}
+    assert results["funding_context_placeholder"]["status"] == "DATA_REQUIRED"
+    assert results["oi_price_context_placeholder"]["status"] == "DATA_REQUIRED"
+
+
+def test_insufficient_history_is_not_ready_and_invalid_candle_is_rejected():
+    short = run_independent_engines(make_ohlcv(12))
+    assert all(x["status"] == "NOT_READY" for x in short)
+    bad = make_ohlcv()
+    bad[-1]["close"] = -1
+    import pytest
+    with pytest.raises(ValueError):
+        run_independent_engines(bad)
