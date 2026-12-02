@@ -1,0 +1,97 @@
+"""Public Binance Spot and USD-M Futures market-data adapter (no trading endpoints)."""
+import asyncio
+from typing import Any
+
+import httpx
+
+SPOT = "https://api.binance.com"
+FUTURES = "https://fapi.binance.com"
+TIMEOUT = 12.0
+MAX_ATTEMPTS = 3
+
+
+async def _get(base: str, path: str, params: dict | None = None) -> Any:
+    last_error = None
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(TIMEOUT, connect=5.0),
+                headers={"User-Agent": "QUANT-INTELLIGENCE-PRO/0.5"},
+                follow_redirects=True,
+            ) as client:
+                response = await client.get(f"{base}{path}", params=params or {})
+                if response.status_code == 429 or response.status_code >= 500:
+                    response.raise_for_status()
+                response.raise_for_status()
+                return response.json()
+        except (httpx.TimeoutException, httpx.NetworkError, httpx.HTTPStatusError) as exc:
+            last_error = exc
+            retryable = not isinstance(exc, httpx.HTTPStatusError) or (
+                exc.response.status_code == 429 or exc.response.status_code >= 500
+            )
+            if not retryable or attempt + 1 >= MAX_ATTEMPTS:
+                raise
+            await asyncio.sleep(0.35 * (2 ** attempt))
+    raise RuntimeError(f"Binance request failed after retries: {last_error}")
+
+
+def _ticker(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "symbol": row.get("symbol"),
+        "lastPrice": row.get("lastPrice"),
+        "price24hPcnt": float(row.get("priceChangePercent") or 0) / 100,
+        "turnover24h": row.get("quoteVolume"),
+    }
+
+
+async def spot_tickers() -> list[dict[str, Any]]:
+    rows = await _get(SPOT, "/api/v3/ticker/24hr")
+    return [_ticker(row) for row in rows if isinstance(row, dict)]
+
+
+async def spot_klines(symbol: str, interval: str = "5m", limit: int = 80) -> list[list]:
+    rows = await _get(SPOT, "/api/v3/klines", {
+        "symbol": symbol.replace("-", "").upper(), "interval": interval,
+        "limit": min(max(int(limit), 1), 1000),
+    })
+    return rows if isinstance(rows, list) else []
+
+
+async def spot_orderbook(symbol: str, limit: int = 100) -> dict[str, Any]:
+    data = await _get(SPOT, "/api/v3/depth", {
+        "symbol": symbol.replace("-", "").upper(),
+        "limit": min(max(int(limit), 5), 5000),
+    })
+    return {"b": data.get("bids", []), "a": data.get("asks", []), "lastUpdateId": data.get("lastUpdateId")}
+
+
+async def futures_tickers() -> list[dict[str, Any]]:
+    rows = await _get(FUTURES, "/fapi/v1/ticker/24hr")
+    return [_ticker(row) for row in rows if isinstance(row, dict)]
+
+
+async def futures_klines(symbol: str, interval: str = "5m", limit: int = 100) -> list[list]:
+    rows = await _get(FUTURES, "/fapi/v1/klines", {
+        "symbol": symbol.replace("-", "").upper(), "interval": interval,
+        "limit": min(max(int(limit), 1), 1500),
+    })
+    return rows if isinstance(rows, list) else []
+
+
+async def futures_orderbook(symbol: str, limit: int = 100) -> dict[str, Any]:
+    data = await _get(FUTURES, "/fapi/v1/depth", {
+        "symbol": symbol.replace("-", "").upper(),
+        "limit": min(max(int(limit), 5), 1000),
+    })
+    return {"b": data.get("bids", []), "a": data.get("asks", []), "lastUpdateId": data.get("lastUpdateId")}
+
+
+async def futures_open_interest(symbol: str) -> dict[str, Any]:
+    return await _get(FUTURES, "/fapi/v1/openInterest", {"symbol": symbol.replace("-", "").upper()})
+
+
+async def futures_funding_rate(symbol: str, limit: int = 20) -> list[dict[str, Any]]:
+    rows = await _get(FUTURES, "/fapi/v1/fundingRate", {
+        "symbol": symbol.replace("-", "").upper(), "limit": min(max(int(limit), 1), 1000),
+    })
+    return rows if isinstance(rows, list) else []
