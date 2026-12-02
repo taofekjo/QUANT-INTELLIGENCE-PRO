@@ -499,10 +499,6 @@ async def opportunities(max_symbols: int | None = Query(default=None, ge=1, le=2
         results.extend(binance_results)
     except Exception as exc:
         errors.append({"provider": "Binance", "error": f"{type(exc).__name__}: {exc}"})
-    try:
-        results.extend(scan_okx(await okx_tickers()))
-    except Exception as exc:
-        errors.append({"provider": "OKX", "error": f"{type(exc).__name__}: {exc}"})
     best = {}
     for item in results:
         key = item.symbol.replace("-", "")
@@ -537,15 +533,18 @@ async def opportunities(max_symbols: int | None = Query(default=None, ge=1, le=2
         "count": len(ordered), "universe_count": len(candidates), "analyzed_count": len(enriched),
         "opportunities": ordered, "telegram": telegram,
         "provider_errors": errors,
-        "analysis_note": "مسح كامل لأزواج USDT الفورية المتاحة من Bybit وOKX؛ تحليل شموع ودفتر أوامر لكل رمز على دفعات متوازية محدودة.",
+        "analysis_note": "مسح أزواج USDT الفورية من Binance وBybit كمصدرين أساسيين؛ تحليل الشموع ودفتر الأوامر على دفعات متوازية محدودة.",
     }
 
 async def _market_rows():
+    """Primary crypto universe: Binance and Bybit only; OKX is not a dependency."""
     rows, errors = [], []
-    bybit, binance, okx = await asyncio.gather(bybit_tickers(), binance_spot_tickers(), okx_tickers(), return_exceptions=True)
-    for source, result in (("Bybit", bybit), ("Binance", binance), ("OKX", okx)):
+    bybit, binance = await asyncio.gather(
+        bybit_tickers(), binance_spot_tickers(), return_exceptions=True
+    )
+    for source, result in (("Bybit", bybit), ("Binance", binance)):
         if isinstance(result, Exception):
-            errors.append({"provider": source, "error": str(result)})
+            errors.append({"provider": source, "error": f"{type(result).__name__}: {result}"})
         else:
             rows.extend((x, source) for x in result)
     return rows, errors
