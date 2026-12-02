@@ -12,48 +12,51 @@ TIMEOUT = 12.0
 MAX_ATTEMPTS = 3
 
 
-async def _get(base: str, path: str, params: dict | None = None) -> Any:
-    last_error = None
-    for attempt in range(MAX_ATTEMPTS):
-        try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(TIMEOUT, connect=5.0),
-                headers={"User-Agent": "QUANT-INTELLIGENCE-PRO/0.5"},
-                follow_redirects=True,
-            ) as client:
-                response = await client.get(f"{base}{path}", params=params or {})
-                if response.status_code == 429 or response.status_code >= 500:
-                    response.raise_for_status()
-                response.raise_for_status()
-                return response.json()
-        except (httpx.TimeoutException, httpx.NetworkError, httpx.HTTPStatusError) as exc:
-            last_error = exc
-            retryable = not isinstance(exc, httpx.HTTPStatusError) or (
-                exc.response.status_code == 429 or exc.response.status_code >= 500
-            )
-            if not retryable or attempt + 1 >= MAX_ATTEMPTS:
-                raise
-            await asyncio.sleep(0.35 * (2 ** attempt))
-    raise RuntimeError(f"Binance request failed after retries: {last_error}")
+async def _get(base: str | tuple[str, ...], path: str, params: dict | None = None) -> Any:
+    """GET public market data with bounded retries and Binance host failover.
 
-
-async def _get_any(hosts: tuple[str, ...], path: str, params: dict | None = None) -> Any:
-    """Try official Binance public-data hosts in order.
-
-    HTTP 418/403 is not retried against the same host: it commonly indicates
-    an IP/edge restriction. Move to an alternate official market-data host.
+    HTTP 418 is an IP-level ban response: do not hammer the same host with
+    retries. Move immediately to another documented Binance API hostname.
     """
-    errors = []
-    for host in hosts:
-        try:
-            return await _get(host, path, params)
-        except httpx.HTTPStatusError as exc:
-            errors.append(f"{host}: HTTP {exc.response.status_code}")
-            if exc.response.status_code not in (403, 418, 429) and exc.response.status_code < 500:
-                raise
-        except (httpx.TimeoutException, httpx.NetworkError) as exc:
-            errors.append(f"{host}: {type(exc).__name__}")
-    raise RuntimeError("All Binance public-data hosts failed: " + "; ".join(errors))
+    hosts = tuple(base) if isinstance(base, (tuple, list)) else (
+        SPOT_HOSTS if str(base).startswith("https://api.binance.com") else
+        FUTURES_HOSTS if str(base).startswith("https://fapi.binance.com") else (str(base),)
+    )
+    last_error = None
+    for host_index, host in enumerate(hosts):
+        for attempt in range(MAX_ATTEMPTS):
+            try:
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(TIMEOUT, connect=5.0),
+                    headers={"User-Agent": "QUANT-INTELLIGENCE-PRO/0.5"},
+                    follow_redirects=True,
+                ) as client:
+                    response = await client.get(f"{host}{path}", params=params or {})
+                    if response.status_code == 418:
+                        last_error = httpx.HTTPStatusError(
+                            f"Binance host returned HTTP 418; rotating endpoint ({host_index + 1}/{len(hosts)})",
+                            request=response.request, response=response,
+                        )
+                        break
+                    if response.status_code == 429 or response.status_code >= 500:
+                        response.raise_for_status()
+                    response.raise_for_status()
+                    return response.json()
+            except (httpx.TimeoutException, httpx.NetworkError, httpx.HTTPStatusError) as exc:
+                last_error = exc
+                if isinstance(exc, httpx.HTTPStatusError):
+                    status = exc.response.status_code
+                    if status == 418:
+                        break
+                    retryable = status == 429 or status >= 500
+                else:
+                    retryable = True
+                if not retryable or attempt + 1 >= MAX_ATTEMPTS:
+                    break
+                await asyncio.sleep(0.35 * (2 ** attempt))
+    raise RuntimeError(
+        f"Binance public API unavailable across {len(hosts)} endpoints for {path}: {last_error}"
+    )
 
 
 def _ticker(row: dict[str, Any]) -> dict[str, Any]:
