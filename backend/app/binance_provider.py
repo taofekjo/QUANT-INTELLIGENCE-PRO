@@ -18,10 +18,7 @@ async def _get(base: str | tuple[str, ...], path: str, params: dict | None = Non
     HTTP 418 is an IP-level ban response: do not hammer the same host with
     retries. Move immediately to another documented Binance API hostname.
     """
-    hosts = tuple(base) if isinstance(base, (tuple, list)) else (
-        SPOT_HOSTS if str(base).startswith("https://api.binance.com") else
-        FUTURES_HOSTS if str(base).startswith("https://fapi.binance.com") else (str(base),)
-    )
+    hosts = tuple(base) if isinstance(base, (tuple, list)) else (str(base),)
     last_error = None
     for host_index, host in enumerate(hosts):
         for attempt in range(MAX_ATTEMPTS):
@@ -57,6 +54,19 @@ async def _get(base: str | tuple[str, ...], path: str, params: dict | None = Non
     raise RuntimeError(
         f"Binance public API unavailable across {len(hosts)} endpoints for {path}: {last_error}"
     )
+
+
+async def _get_any(hosts: tuple[str, ...], path: str, params: dict | None = None) -> Any:
+    """Try Binance public host aliases one by one; 418 immediately advances."""
+    last_error = None
+    for host in hosts:
+        try:
+            return await _get(host, path, params)
+        except (httpx.HTTPStatusError, httpx.TimeoutException, httpx.NetworkError, RuntimeError) as exc:
+            last_error = exc
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (418, 429) and exc.response.status_code < 500:
+                raise
+    raise RuntimeError(f"All Binance public endpoints failed for {path}: {last_error}")
 
 
 def _ticker(row: dict[str, Any]) -> dict[str, Any]:
