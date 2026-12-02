@@ -43,10 +43,23 @@ function App(){
  const [qty,setQty]=useState('1'),[side,setSide]=useState<'LONG'|'SHORT'>('LONG'),[filter,setFilter]=useState('ALL');
  const [tgToken,setTgToken]=useState(''),[tgChat,setTgChat]=useState(''),[tgEnabled,setTgEnabled]=useState(true),[tgScore,setTgScore]=useState('72'),[tgConfigured,setTgConfigured]=useState(false),[tgBusy,setTgBusy]=useState(false);
  const [installPrompt,setInstallPrompt]=useState<any>(null);
+ const [engine156Rows,setEngine156Rows]=useState<any[]>([]),[engine156Busy,setEngine156Busy]=useState(false),[engine156Market,setEngine156Market]=useState<'spot'|'futures'>('spot'),[engine156Summary,setEngine156Summary]=useState<any>(null);
  useEffect(()=>{const handler=(e:any)=>{e.preventDefault();setInstallPrompt(e)};window.addEventListener('beforeinstallprompt',handler);return()=>window.removeEventListener('beforeinstallprompt',handler)},[]);
  async function loadEngineCenter(force=false){const [sourceResult,runtimeResult]=await Promise.allSettled([request('/api/engines'+(force?'?force=true':'')),request('/api/engines/runtime')]);let problems:string[]=[];if(sourceResult.status==='fulfilled'){const fresh=sourceResult.value;setEngines(Array.isArray(fresh)?fresh:(fresh.engines||fresh.states||[]));}else{setEngines([]);problems.push('فحص المصادر: '+String(sourceResult.reason));}if(runtimeResult.status==='fulfilled'){const rt=runtimeResult.value;setRuntimeEngines(Array.isArray(rt.engines)?rt.engines:[]);setSchedulerRunning(!!rt.scheduler_running);}else{setRuntimeEngines([]);setSchedulerRunning(false);problems.push('حالة التشغيل: '+String(runtimeResult.reason));}if(problems.length)throw new Error(problems.join(' | '));return true}
  async function testAllEngines(){setBusy(true);try{await loadEngineCenter(true);notify('اكتمل فحص المصادر وتحديث حالة التشغيل.')}catch(e){notify(String(e))}finally{setBusy(false)}}
  async function runEngine(engineId:string){setBusy(true);try{const result=await request('/api/engines/runtime/'+encodeURIComponent(engineId)+'/run',{method:'POST'});const rt=await request('/api/engines/runtime');setRuntimeEngines(rt.engines||[]);setSchedulerRunning(!!rt.scheduler_running);notify(result.status==='ACTIVE'?'نجح تشغيل المحرك وتحقق من نتيجته.':result.last_error||'لم ينجح التشغيل؛ راجع تفاصيل المحرك.')}catch(e){notify(String(e))}finally{setBusy(false)}}
+ async function run156Analysis(){
+  setEngine156Busy(true);setEngine156Summary(null);
+  try{
+   const catalog=await request('/api/engines/156/catalog');
+   if(!Array.isArray(catalog.engines)||catalog.engines.length!==156)throw new Error('كتالوج المحركات غير مكتمل؛ العدد المستلم ليس 156.');
+   const result=await request('/api/engines/156/run?symbol='+encodeURIComponent(symbol.trim().toUpperCase())+'&market='+engine156Market);
+   setEngine156Rows(Array.isArray(result.results)?result.results:[]);
+   setEngine156Summary({engine_count:result.engine_count,active_count:result.active_count,degraded_count:result.degraded_count,tested_count:result.tested_count,provider_errors:result.provider_errors||{},mode:result.mode,live_trading_enabled:result.live_trading_enabled,note:result.note});
+   notify('اكتمل تنفيذ دورة المحركات المتاحة؛ راجع حالات ACTIVE وDEGRADED ومصادر البيانات.');
+  }catch(e){notify('تعذر تشغيل مصفوفة التحليل: '+String(e));setEngine156Rows([])}
+  finally{setEngine156Busy(false)}
+ }
  async function loadTelegram(){try{const d=await request('/api/telegram/settings');setTgConfigured(!!d.configured);setTgChat(d.chat_id||'');setTgEnabled(d.enabled!==false);setTgScore(String(d.min_score||72))}catch(e){notify(String(e))}}
  async function saveTelegram(){setTgBusy(true);try{const d=await request('/api/telegram/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({bot_token:tgToken,chat_id:tgChat,enabled:tgEnabled,min_score:Number(tgScore)})});setTgConfigured(!!d.configured);setTgToken('');notify('تم حفظ إعدادات Telegram. اختبر الاتصال لإرسال رسالة تجريبية.')}catch(e){notify(String(e))}finally{setTgBusy(false)}}
  async function testTelegram(){setTgBusy(true);try{const d=await request('/api/telegram/test',{method:'POST'});notify(d.message||'تم إرسال الاختبار')}catch(e){notify(String(e))}finally{setTgBusy(false)}}
@@ -79,6 +92,15 @@ function App(){
  {page==='مركز المحركات'&&<section className="panel engines engineCenter">
  <div className="panelTitle"><div><h2>مركز المحركات والتحكم</h2><small>جاهزية المصدر منفصلة عن التشغيل الفعلي والنتائج</small></div><div className="tgActions"><span className="liveTag">{engines.filter(e=>e.status==='ACTIVE').length} READY</span><button onClick={testAllEngines} disabled={busy}>{busy?'جارٍ الفحص…':'فحص جميع المصادر'}</button></div></div>
  <div className="engineSummary"><article><small>محركات مسجلة</small><b>{engines.length}</b></article><article><small>مصادر جاهزة</small><b>{engines.filter(e=>e.status==='ACTIVE').length}</b></article><article><small>مهام خلفية</small><b>{runtimeEngines.length}</b></article><article><small>المجدول</small><b>{schedulerRunning?'RUNNING':'STOPPED'}</b></article></div>
+ <section className="panel engine156Panel">
+ <div className="panelTitle"><div><h2>مصفوفة التحليل 156</h2><small>156 إعداداً حالياً: 12 عائلة حسابية × 13 نافذة قياس؛ ليست بعد 156 خوارزمية مستقلة</small></div><span className="liveTag">BINANCE + BYBIT</span></div>
+ <div className="toolBar"><label>الرمز<input value={symbol} onChange={e=>setSymbol(e.target.value.toUpperCase())}/></label><label>السوق<select value={engine156Market} onChange={e=>setEngine156Market(e.target.value as 'spot'|'futures')}><option value="spot">Spot</option><option value="futures">Futures</option></select></label><button className="primary" onClick={run156Analysis} disabled={engine156Busy}>{engine156Busy?'جارٍ تشغيل التحليل…':'تشغيل مصفوفة 156'}</button></div>
+ {engine156Summary&&<><div className="engineSummary"><article><small>إعدادات منفذة</small><b>{engine156Summary.tested_count??0}/{engine156Summary.engine_count??156}</b></article><article><small>نتائج ACTIVE</small><b>{engine156Summary.active_count??0}</b></article><article><small>DEGRADED</small><b>{engine156Summary.degraded_count??0}</b></article><article><small>وضع التداول</small><b>{engine156Summary.mode==='paper'?'PAPER':'UNKNOWN'}</b></article></div>
+ {engine156Summary.live_trading_enabled!==false&&<div className="notice warn">تعذر تأكيد أن التداول الحي معطّل؛ لا تستخدم أي تنفيذ تداول.</div>}
+ {Object.keys(engine156Summary.provider_errors||{}).length>0&&<div className="notice warn">أخطاء مزودي البيانات: {JSON.stringify(engine156Summary.provider_errors)}</div>}
+ <p className="tgHint">{engine156Summary.note||'النتائج تحليلية وليست توقعات مضمونة.'} · كل نتيجة ACTIVE تتطلب مدخلات المصدرين حسب متطلبات المحرك.</p></>}
+ {engine156Rows.length>0&&<div className="engine156Results">{engine156Rows.map((r:any)=><article className="engineControlCard" key={r.engine_id}><div className="engineControlHead"><div><b>{r.name}</b><small>{r.engine_id} · {r.family} · نافذة {r.window}</small></div><span className={r.status==='ACTIVE'?'good':'degraded'}>{r.status}</span></div><div className="engineExecution"><span>الإشارة: {r.signal||'—'}</span><span>الدرجة: {r.score==null?'—':fmt(r.score)}</span><span>المصادر: {(r.providers||[]).join(' + ')}</span></div>{r.reason&&<small>{r.reason}</small>}</article>)}</div>}
+ </section>
  <h3>محركات النظام وفحص المصادر</h3>
  {engines.map(e=>{const worker=runtimeEngines.find((r:any)=>r.engine_id===e.engine_id);return <article className="engineControlCard" key={e.engine_id}><div className="engineControlHead"><div><b>{e.name}</b><small>{e.engine_id}</small></div><span className={e.status==='ACTIVE'?'good':e.status==='DISABLED'?'disabled':'degraded'}>{e.status}</span></div><p>{e.reason}</p><small>المصدر: {e.provider||'داخلي'}</small>
  {worker&&<div className="engineExecution"><span>التشغيل: {worker.status}</span><span>نجاح: {worker.success_count||0}</span><span>فشل: {worker.failure_count||0}</span></div>}
