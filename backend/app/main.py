@@ -238,6 +238,34 @@ async def run_engine_now(engine_id: str):
     except KeyError:
         raise HTTPException(status_code=404, detail="Engine runner not registered")
 
+@app.post("/api/engines/runtime/run-all-analysis")
+async def run_all_analysis_engines():
+    """Run every catalog analysis engine against BOTH Binance and Bybit, with bounded concurrency."""
+    semaphore = asyncio.Semaphore(2)
+
+    async def run_one(tool):
+        engine_id = tool["tool_id"]
+        async with semaphore:
+            try:
+                return await supervisor.run_once(engine_id)
+            except Exception as exc:
+                return {
+                    "engine_id": engine_id, "name": tool["name"], "status": "DEGRADED",
+                    "last_error": f"{type(exc).__name__}: {exc}",
+                }
+
+    results = await asyncio.gather(*(run_one(tool) for tool in PRO_TOOL_CATALOG))
+    active = sum(item.get("status") == "ACTIVE" for item in results)
+    return {
+        "mode": "paper", "live_trading_enabled": False,
+        "catalog_count": len(PRO_TOOL_CATALOG), "tested_count": len(results),
+        "active_count": active, "degraded_count": len(results) - active,
+        "provider_requirement": ["Binance", "Bybit"],
+        "results": results,
+        "note": "هذه هي محركات كتالوج التحليل المعرفة في المستودع؛ لا تمثل تلقائياً قائمة 156 محركاً غير موجودة في الكتالوج.",
+    }
+
+
 @app.get("/api/liquidations")
 async def liquidation_events(
     symbol: str | None = Query(default=None, min_length=3, max_length=30),
