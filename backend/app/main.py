@@ -88,30 +88,50 @@ async def start_public_liquidation_stream():
     supervisor.register("futures-radar", "USDT Linear Futures Radar", 240, futures_opportunities)
 
     async def derivatives_context():
-        rows = await bybit_linear_tickers()
-        ranked = sorted(
-            (row for row in rows if str(row.get("symbol", "")).endswith("USDT")),
-            key=lambda row: float(row.get("turnover24h") or 0), reverse=True
-        )[:5]
-        async def inspect(row):
+        bybit_rows, binance_rows = await asyncio.gather(
+            bybit_linear_tickers(), binance_futures_tickers(), return_exceptions=True
+        )
+        ranked = []
+        if not isinstance(bybit_rows, Exception):
+            ranked.extend(("Bybit Linear", row) for row in bybit_rows if str(row.get("symbol", "")).endswith("USDT"))
+        if not isinstance(binance_rows, Exception):
+            ranked.extend(("Binance USD-M", row) for row in binance_rows if str(row.get("symbol", "")).endswith("USDT"))
+        ranked.sort(key=lambda item: float(item[1].get("turnover24h") or item[1].get("quoteVolume") or 0), reverse=True)
+        ranked = ranked[:10]
+
+        async def inspect(source, row):
             symbol = str(row["symbol"])
-            oi, funding = await asyncio.gather(
-                bybit_open_interest(symbol), bybit_funding_history(symbol),
-                return_exceptions=True
-            )
+            if source == "Bybit Linear":
+                oi, funding = await asyncio.gather(
+                    bybit_open_interest(symbol), bybit_funding_history(symbol),
+                    return_exceptions=True
+                )
+            else:
+                oi, funding = await asyncio.gather(
+                    binance_futures_open_interest(symbol), binance_futures_funding_rate(symbol),
+                    return_exceptions=True
+                )
             return {
-                "symbol": symbol,
+                "symbol": symbol, "provider": source,
                 "open_interest": oi if not isinstance(oi, Exception) else None,
                 "funding": funding if not isinstance(funding, Exception) else None,
                 "errors": [str(x) for x in (oi, funding) if isinstance(x, Exception)],
             }
-        results = await asyncio.gather(*(inspect(row) for row in ranked))
+
+        results = await asyncio.gather(*(inspect(source, row) for source, row in ranked))
         successful = sum(bool(x["open_interest"] or x["funding"]) for x in results)
+        provider_errors = []
+        if isinstance(bybit_rows, Exception):
+            provider_errors.append({"provider": "Bybit Linear", "error": str(bybit_rows)})
+        if isinstance(binance_rows, Exception):
+            provider_errors.append({"provider": "Binance USD-M", "error": str(binance_rows)})
         if ranked and successful == 0:
-            raise RuntimeError("Bybit returned no usable OI or funding data for top contracts")
-        return {"provider": "Bybit Linear", "symbols_checked": len(results),
-                "successful_symbols": successful, "results": results,
-                "mode": "paper", "live_trading_enabled": False}
+            raise RuntimeError("Both Binance USD-M and Bybit Linear returned no usable OI or funding data")
+        if not ranked:
+            raise RuntimeError("Both Binance USD-M and Bybit Linear futures ticker sources failed or returned no symbols")
+        return {"provider": "Binance USD-M / Bybit Linear", "symbols_checked": len(results),
+                "successful_symbols": successful, "provider_errors": provider_errors,
+                "results": results, "mode": "paper", "live_trading_enabled": False}
 
     supervisor.register("derivatives", "Open Interest & Funding Context", 300, derivatives_context)
 
@@ -128,7 +148,19 @@ async def start_public_liquidation_stream():
         if tool_id in {"derivatives", "liquidations"}:
             continue  # dedicated runners with provider-specific readiness checks are registered below
         async def run_catalog_tool(tool_id=tool_id):
-            return await run_pro_tool(tool_id, "BTCUSDT", "Bybit")
+            try:
+                result = await run_pro_tool(tool_id, "BTCUSDT", "Bybit")
+                if isinstance(result, dict) and result.get("ready") is False:
+                    return await run_pro_tool(tool_id, "BTCUSDT", "Binance")
+                return result
+            except Exception as primary_error:
+                try:
+                    return await run_pro_tool(tool_id, "BTCUSDT", "Binance")
+                except Exception as fallback_error:
+                    raise RuntimeError(
+                        f"Bybit failed ({type(primary_error).__name__}: {primary_error}); "
+                        f"Binance fallback failed ({type(fallback_error).__name__}: {fallback_error})"
+                    )
         supervisor.register(tool_id, tool["name"], 300, run_catalog_tool, scheduled=False)
 
     async def run_liquidations_engine():
