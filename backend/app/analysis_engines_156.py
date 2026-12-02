@@ -81,6 +81,8 @@ def _calc(spec: EngineSpec, data: dict[str, Any]) -> tuple[float, dict[str, Any]
     n = spec.window
     if spec.required in ("candles", "dual_candles") and (len(ca) < n + 2 or len(cb) < n + 2):
         raise ValueError("يلزم توفر شموع كافية من Binance وBybit")
+    if spec.family == "momentum_acceleration" and (len(ca) < 2 * n + 2 or len(cb) < 2 * n + 2):
+        raise ValueError("تسارع الزخم يحتاج فترتين كاملتين من الشموع من كلا المزودين")
     if spec.required == "orderbook" and not (data.get("binance_book") and data.get("bybit_book")):
         raise ValueError("دفتر الأوامر غير متاح من المنصتين")
     if spec.required == "derivatives" and not all(data.get(k) is not None for k in
