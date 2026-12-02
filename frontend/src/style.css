@@ -26,3 +26,32 @@
 .tgActions button:disabled{opacity:.45}
 .tgHint{font-size:10px;line-height:1.7;color:#a7b4a8;margin-top:12px;max-width:900px}
 @media(max-width:760px){.tgField input{max-width:none}.tgActions{display:grid;grid-template-columns:1fr}.tgActions button{width:100%}}
+
+/* Video-inspired radar operations room */
+.radarRoom{display:flex;flex-direction:column;gap:18px}
+.radarRoomHead{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 24px;border:1px solid #493c61;border-radius:15px;background:linear-gradient(115deg,rgba(27,18,43,.96),rgba(9,17,17,.96) 65%,rgba(28,18,35,.9));box-shadow:inset 0 0 35px #8c42a00b,0 10px 35px #0005}
+.radarEyebrow{font:700 9px Inter,sans-serif;letter-spacing:2px;color:#c28aff}.radarRoomHead h2{font-size:22px;margin:8px 0;color:#f1eaff}.radarRoomHead p{font-size:11px;color:#a7a0b8;margin:0;line-height:1.8}
+.radarStatus{border:1px solid #3b815a;background:#0c2018;color:#64f6a0;border-radius:9px;padding:10px 13px;font:700 9px Inter;white-space:nowrap}.radarStatus i,.radarToolPulse{display:inline-block;width:7px;height:7px;border-radius:50%;background:#48f48b;box-shadow:0 0 12px #48f48b;margin-inline-end:7px}.radarStatus small{display:block;color:#8ca996;font-size:8px;margin-top:6px}
+.radarMainGrid{display:grid;grid-template-columns:minmax(280px,1.1fr) minmax(240px,.9fr);gap:16px}
+.radarVisual{height:310px;position:relative;overflow:hidden;border:1px solid #214d49;border-radius:14px;background:radial-gradient(circle at 50% 48%,#0c3832 0,#071d1c 38%,#050d12 72%);box-shadow:inset 0 0 55px #00e8b51b}
+.radarRing{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);border:1px solid #38d6b15c;border-radius:50%;aspect-ratio:1}.ringA{width:92%}.ringB{width:66%}.ringC{width:39%}
+.radarCross{position:absolute;background:#44d7b42e}.crossH{height:1px;left:5%;right:5%;top:46%}.crossV{width:1px;top:4%;bottom:12%;left:50%}
+.radarSweep{position:absolute;left:50%;top:46%;width:46%;height:46%;transform:translateY(-100%);transform-origin:bottom left;border-left:1px solid #9affd2;background:conic-gradient(from 0deg at 0% 100%,#40f9bd48,transparent 68%);animation:radarRotate 5s linear infinite;filter:drop-shadow(0 0 8px #43ffd1)}
+@keyframes radarRotate{to{transform:rotate(360deg) translateY(-100%)}}
+.radarDot{position:absolute;width:6px;height:6px;border-radius:50%;background:#ff63c7;box-shadow:0 0 13px #ff63c7}.dotA{left:67%;top:25%}.dotB{left:31%;top:58%;background:#6affb0;box-shadow:0 0 13px #6affb0}.dotC{left:57%;top:72%;background:#bd8cff;box-shadow:0 0 13px #bd8cff}
+.radarCenter{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);width:36px;height:36px;display:grid;place-items:center;border:1px solid #7bffd2;border-radius:50%;color:#9affd7;background:#07231e;font:800 18px Inter;box-shadow:0 0 20px #4bffcb66}
+.radarReadout{position:absolute;bottom:12px;left:14px;color:#72cdb8;font:8px/1.8 Inter;letter-spacing:1px}
+.radarTelemetry{display:grid;grid-template-columns:1fr;gap:10px}.radarTelemetry>div{border:1px solid #273b39;border-radius:12px;padding:15px 17px;background:linear-gradient(110deg,#101a19,#0b1113)}.radarTelemetry small,.radarTelemetry em{display:block;color:#899b96;font-size:10px;font-style:normal}.radarTelemetry b{display:block;color:#e7fff4;font:700 25px Inter;margin:7px 0}.radarTelemetry b sub{font-size:11px;color:#9bb5a9}.radarTelemetry .telemetryTime{font-size:16px}
+.radarToolGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.radarTool{position:relative;min-height:190px;padding:16px;border:1px solid #293a38;border-radius:13px;background:linear-gradient(145deg,#111b1a,#090e11);overflow:hidden;display:flex;flex-direction:column;align-items:flex-start}
+.radarTool:after{content:"";position:absolute;width:130px;height:130px;border-radius:50%;right:-60px;top:-70px;background:var(--glow,#45e8a0);filter:blur(65px);opacity:.17;pointer-events:none}
+.radarTool.pink{--glow:#ff56b8;border-color:#63324f}.radarTool.purple{--glow:#b56aff;border-color:#493563}.radarTool.gold{--glow:#e4bd58;border-color:#594a29}.radarTool.green{--glow:#3effa0}
+.radarToolTop{display:flex;align-items:center;justify-content:space-between;width:100%}.radarToolIcon{width:34px;height:34px;display:grid;place-items:center;border-radius:9px;background:#142a24;color:#72f8bb;font-size:20px}.pink .radarToolIcon{background:#32172b;color:#ff86cb}.purple .radarToolIcon{background:#241b35;color:#c5a0ff}.gold .radarToolIcon{background:#302817;color:#e9c66d}
+.radarToolCode{font:700 8px Inter;letter-spacing:1.2px;color:#899b96}.radarTool h3{font-size:14px;color:#eaf6ef;margin:12px 0 5px}.radarTool p{font-size:10px;line-height:1.7;color:#a1b1aa;margin:0 0 8px;min-height:34px}.radarTool>small{font-size:9px;color:#7f9b8d;margin-top:auto;margin-bottom:10px}
+.radarTool button{border:1px solid #396f58;background:#0d2118;color:#83f5b1;border-radius:7px;padding:8px 11px;font-size:10px;width:100%}.radarTool button:hover{background:#153c2a;box-shadow:0 0 15px #35e98b26}.radarTool button:disabled{opacity:.4;cursor:not-allowed}
+.radarFootnote{border-inline-start:3px solid #a47ae5;background:#171222;color:#b7a9cc;padding:12px 14px;border-radius:7px;font-size:10px;line-height:1.8}
+@media(max-width:1000px){.radarToolGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.radarRoomHead{align-items:flex-start;flex-direction:column;padding:17px}.radarMainGrid{grid-template-columns:1fr}.radarVisual{height:270px}.radarTelemetry{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.radarTelemetry>div{padding:10px 8px}.radarTelemetry b{font-size:18px}.radarTelemetry small{font-size:9px}.radarTelemetry em{font-size:8px}.radarToolGrid{grid-template-columns:1fr 1fr;gap:8px}.radarTool{padding:12px;min-height:190px}.radarTool h3{font-size:12px}.radarTool p{font-size:9px}.radarStatus{font-size:8px}}
+@media(max-width:390px){.radarToolGrid{grid-template-columns:1fr}.radarTelemetry{grid-template-columns:1fr}.radarTelemetry>div{display:grid;grid-template-columns:1fr auto;align-items:center}.radarTelemetry b{grid-row:span 2}}
+
+.radarStatus.degraded{border-color:#7d493f;background:#261512;color:#ffad91}.radarStatus.degraded i{background:#ff795e;box-shadow:0 0 12px #ff795e}.radarStatus.ready{border-color:#3b815a;background:#0c2018;color:#64f6a0}
