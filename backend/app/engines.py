@@ -10,6 +10,7 @@ from .providers import (
 from .binance_provider import (spot_tickers as binance_spot_tickers, spot_klines as binance_spot_klines, spot_orderbook as binance_spot_orderbook, futures_tickers as binance_futures_tickers, futures_klines as binance_futures_klines, futures_orderbook as binance_futures_orderbook, futures_open_interest as binance_futures_open_interest, futures_funding_rate as binance_futures_funding_rate)
 from .pro_tools import PRO_TOOL_CATALOG
 from .liquidations import collector
+from .external_sources import twelve_data_probe, mt5_bridge_probe
 
 _CACHE = {"at": 0.0, "states": None}
 _CACHE_SECONDS = 45.0
@@ -78,6 +79,7 @@ async def engine_registry(force: bool = False):
     names = list(calls)
     results = await asyncio.gather(*(_probe(calls[name]) for name in names))
     checks = dict(zip(names, results))
+    twelve_data_result, mt5_bridge_result = await asyncio.gather(twelve_data_probe(), mt5_bridge_probe())
 
     def any_ok(*keys):
         return any(checks[key]["ok"] for key in keys)
@@ -149,6 +151,16 @@ async def engine_registry(force: bool = False):
         info = catalog[tool_id]
         states.append(state(tool_id, info["name"], ok, reason, info.get("source"), error_keys=keys))
 
+    states.extend([
+        {"engine_id":"source_twelve_data","name":"Twelve Data — Equities / FX / Macro",
+         "status":"ACTIVE" if twelve_data_result.get("ok") else "DEGRADED",
+         "reason":"سعر AAPL الحي تم التحقق منه" if twelve_data_result.get("ok") else twelve_data_result.get("reason"),
+         "provider":"Twelve Data"},
+        {"engine_id":"source_mt5_bridge","name":"MetaTrader 5 External Bridge",
+         "status":"ACTIVE" if mt5_bridge_result.get("ok") else "DISABLED",
+         "reason":"جسر MT5 أكد اتصال المحطة" if mt5_bridge_result.get("ok") else mt5_bridge_result.get("reason"),
+         "provider":"MT5 Bridge"},
+    ])
     stream = collector.snapshot()
     states.extend([
         state("derivatives", "Derivatives Intelligence", derivatives,
