@@ -142,6 +142,9 @@ async def start_public_liquidation_stream():
     # simultaneously during application startup.
     for tool in PRO_TOOL_CATALOG:
         tool_id = tool["tool_id"]
+        # Skip IDs already registered by another startup hook.
+        if tool_id in {item["engine_id"] for item in supervisor.snapshot()["engines"]}:
+            continue
         if tool_id == "futures-radar":
             continue  # already registered above as a scheduled runner
         if tool_id == "pre_breakout":
