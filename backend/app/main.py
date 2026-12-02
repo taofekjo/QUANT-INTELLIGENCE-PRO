@@ -87,23 +87,6 @@ async def start_public_liquidation_stream():
     await collector.start()
     supervisor.register("pre_breakout", "Spot Opportunity Scanner (bounded scheduled batch)", 180, lambda: opportunities(max_symbols=30))
     supervisor.register("futures-radar", "USDT Linear Futures Radar", 240, futures_opportunities)
-    # Register every catalog tool so UI Run buttons do not return "Engine runner not registered".
-    # Manual analysis tools run only on demand.
-    for tool in PRO_TOOL_CATALOG:
-        tool_id = tool["tool_id"]
-        # Startup may run after a runner was registered by another startup hook.
-        # Keep the first registered implementation and avoid aborting the whole app.
-        if tool_id in {item["engine_id"] for item in supervisor.snapshot()["engines"]}:
-            continue
-        if tool_id == "futures-radar":
-            continue  # already registered above with the scheduled futures scanner
-        supervisor.register(
-            tool_id,
-            tool["name"],
-            300,
-            lambda tool_id=tool_id: compare_pro_tool_providers(tool_id, "BTCUSDT"),
-            scheduled=False,
-        )
 
     async def derivatives_context():
         bybit_rows, binance_rows = await asyncio.gather(
