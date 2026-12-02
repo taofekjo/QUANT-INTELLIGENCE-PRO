@@ -286,7 +286,7 @@ async def run_analysis_156(
     symbol: str = Query(default="BTCUSDT", min_length=3, max_length=30),
     market: Literal["spot", "futures"] = "spot",
 ):
-    """Execute 156 distinct calculations from paired Binance + Bybit public market data."""
+    """Execute the 156 configured calculations from paired Binance + Bybit public market data."""
     symbol = _clean_symbol(symbol).replace("-USDT", "USDT")
     if market == "spot":
         requests = await asyncio.gather(
