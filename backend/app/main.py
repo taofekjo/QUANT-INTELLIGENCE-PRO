@@ -19,6 +19,7 @@ from .providers import (
 from .scanner import scan_bybit, scan_okx, enrich_opportunity
 from .binance_provider import (spot_tickers as binance_spot_tickers, spot_klines as binance_spot_klines, spot_orderbook as binance_spot_orderbook, futures_tickers as binance_futures_tickers, futures_klines as binance_futures_klines, futures_orderbook as binance_futures_orderbook, futures_open_interest as binance_futures_open_interest, futures_funding_rate as binance_futures_funding_rate)
 from .engines import engine_registry
+from .analysis_engines_156 import run_156_engines, ENGINE_156_CATALOG
 from .engine_runtime import supervisor
 from .pro_tools import (
     PRO_TOOL_CATALOG, technical_snapshot, market_overview,
@@ -264,6 +265,109 @@ async def run_all_analysis_engines():
         "results": results,
         "note": "هذه هي محركات كتالوج التحليل المعرفة في المستودع؛ لا تمثل تلقائياً قائمة 156 محركاً غير موجودة في الكتالوج.",
     }
+
+
+@app.get("/api/engines/156/catalog")
+async def analysis_156_catalog():
+    return {
+        "count": len(ENGINE_156_CATALOG),
+        "engines": [
+            {"engine_id": x.engine_id, "name": x.name, "family": x.family,
+             "window": x.window, "required": x.required}
+            for x in ENGINE_156_CATALOG
+        ],
+        "providers": ["Binance", "Bybit"],
+        "mode": "paper", "live_trading_enabled": False,
+    }
+
+
+@app.get("/api/engines/156/run")
+async def run_analysis_156(
+    symbol: str = Query(default="BTCUSDT", min_length=3, max_length=30),
+    market: Literal["spot", "futures"] = "spot",
+):
+    """Execute the 156 configured calculations from paired Binance + Bybit public market data."""
+    symbol = _clean_symbol(symbol).replace("-USDT", "USDT")
+    if market == "spot":
+        requests = await asyncio.gather(
+            bybit_klines(symbol, interval="5", limit=200, category="spot"),
+            binance_spot_klines(symbol, "5m", 200),
+            bybit_orderbook(symbol, category="spot"),
+            binance_spot_orderbook(symbol),
+            return_exceptions=True,
+        )
+    else:
+        requests = await asyncio.gather(
+            bybit_klines(symbol, interval="5", limit=200, category="linear"),
+            binance_futures_klines(symbol, "5m", 200),
+            bybit_orderbook(symbol, category="linear"),
+            binance_futures_orderbook(symbol),
+            return_exceptions=True,
+        )
+    names = ("bybit_candles", "binance_candles", "bybit_book", "binance_book")
+    raw = dict(zip(names, requests))
+    errors = {
+        name: f"{type(value).__name__}: {value}"
+        for name, value in raw.items() if isinstance(value, Exception)
+    }
+    data = {}
+    for provider, key in (("Bybit", "bybit_candles"), ("Binance", "binance_candles")):
+        value = raw[key]
+        if not isinstance(value, Exception):
+            snap = technical_snapshot(value, provider.lower())
+            if snap.get("ready"):
+                data["bybit" if provider == "Bybit" else "binance"] = snap
+            else:
+                errors[key] = snap.get("reason", "Insufficient candles")
+    for provider, key in (("Bybit", "bybit_book"), ("Binance", "binance_book")):
+        value = raw[key]
+        if not isinstance(value, Exception) and value:
+            data["bybit_book" if provider == "Bybit" else "binance_book"] = value
+
+    if market == "futures":
+        oi_bybit, funding_bybit, oi_binance, funding_binance = await asyncio.gather(
+            bybit_open_interest(symbol), bybit_funding_history(symbol),
+            binance_futures_open_interest(symbol), binance_futures_funding_rate(symbol, 5),
+            return_exceptions=True,
+        )
+        def first_numeric(value, keys):
+            candidates = value if isinstance(value, list) else [value]
+            for item in candidates:
+                if isinstance(item, dict):
+                    for key in keys:
+                        try:
+                            number = float(item.get(key))
+                            if number == number:
+                                return number
+                        except (TypeError, ValueError):
+                            pass
+            return None
+        data["bybit_oi_level"] = first_numeric(oi_bybit, ("openInterest", "open_interest"))
+        data["binance_oi_level"] = first_numeric(oi_binance, ("openInterest",))
+        data["bybit_funding"] = first_numeric(funding_bybit, ("fundingRate",))
+        data["binance_funding"] = first_numeric(funding_binance, ("fundingRate",))
+        for name, value in (("bybit_oi", oi_bybit), ("bybit_funding", funding_bybit),
+                            ("binance_oi", oi_binance), ("binance_funding", funding_binance)):
+            if isinstance(value, Exception):
+                errors[name] = f"{type(value).__name__}: {value}"
+
+    if len(data.get("bybit", {}).get("candles", [])) < 30:
+        errors.setdefault("bybit_candles", "Bybit candles are unavailable or insufficient")
+    if len(data.get("binance", {}).get("candles", [])) < 30:
+        errors.setdefault("binance_candles", "Binance candles are unavailable or insufficient")
+    if errors:
+        # Preserve provider failures in the response; the engine runner will mark
+        # only computations whose required paired inputs are missing as DEGRADED.
+        data.setdefault("bybit", {"candles": []})
+        data.setdefault("binance", {"candles": []})
+    result = run_156_engines(data)
+    result.update({
+        "symbol": symbol, "market": market,
+        "provider_errors": errors,
+        "data_source_policy": "Each ACTIVE result requires paired Binance and Bybit inputs.",
+        "note": "Scores are analytical heuristics, not guaranteed predictions. No orders are sent.",
+    })
+    return result
 
 
 @app.get("/api/liquidations")
